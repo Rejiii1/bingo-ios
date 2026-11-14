@@ -12,6 +12,8 @@ cd "$(git rev-parse --show-toplevel)"
 self=':(exclude)scripts/scan-personal-data.sh'
 found=0
 
+lc() { tr '[:upper:]' '[:lower:]'; }
+
 report() {
   echo "✗ $1"
   echo "$2" | sed 's/^/    /'
@@ -38,13 +40,16 @@ emails=$(git grep --cached -nIoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]
 terms=$(mktemp)
 trap 'rm -f "$terms"' EXIT
 { [ -f .personal-terms ] && cat .personal-terms; printf '%s\n' "${PERSONAL_TERMS:-}" | tr ',' '\n'; } \
-  | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^#' | grep -v '^$' > "$terms" || true
+  | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^#' | grep -v '^$' | lc > "$terms" || true
 
 if [ -s "$terms" ]; then
   out=$(git grep --cached -nIiF -f "$terms" -- . 2>/dev/null || true)
   [ -n "$out" ] && report "Private term" "$out"
   if git rev-parse --verify -q HEAD >/dev/null; then
-    out=$(git log --all --format='%H %an <%ae> | %cn <%ce>%n%B' | grep -iF -f "$terms" || true)
+    log=$(git log --all --format='%H %an | %cn%n%B')
+    out=$(printf '%s
+' "$log" | lc | grep -F -f "$terms"); rc=$?
+    [ "$rc" -gt 1 ] && { echo "✗ grep failed (exit $rc) while scanning history"; exit 2; }
     [ -n "$out" ] && report "Private term in commit history" "$out"
   fi
 fi
