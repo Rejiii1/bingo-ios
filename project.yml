@@ -34,6 +34,10 @@ targets:
           - CloudKit
         com.apple.developer.icloud-container-identifiers:
           - iCloud.$(PRODUCT_BUNDLE_IDENTIFIER)
+        com.apple.security.application-groups:
+          - group.$(BUNDLE_ID_PREFIX).goalbingo
+    dependencies:
+      - target: BingoWidgets
     info:
       path: Bingo/Info.plist
       properties:
@@ -58,6 +62,7 @@ targets:
         UIBackgroundModes:
           - remote-notification
         CloudKitContainerIdentifier: iCloud.$(PRODUCT_BUNDLE_IDENTIFIER)
+        AppGroupIdentifier: group.$(BUNDLE_ID_PREFIX).goalbingo
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).goalbingo
@@ -76,6 +81,49 @@ targets:
         Release:
           SWIFT_COMPILATION_MODE: wholemodule
           DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+  BingoWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: BingoWidgets
+      - path: Bingo/Logic/Enums.swift
+      - path: Bingo/Logic/BingoRules.swift
+      - path: Bingo/Logic/Stats.swift
+      - path: Bingo/Logic/WidgetSnapshot.swift
+      - path: Bingo/Views/Theme.swift
+      - path: Bingo/Views/SquareView.swift
+      - path: Bingo/Views/MiniGrid.swift
+    entitlements:
+      path: BingoWidgets/BingoWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(BUNDLE_ID_PREFIX).goalbingo
+    info:
+      path: BingoWidgets/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: en
+        CFBundleDisplayName: Goal Bingo
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroupIdentifier: group.$(BUNDLE_ID_PREFIX).goalbingo
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).goalbingo.widgets
+        PRODUCT_NAME: BingoWidgets
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: BingoWidgets/BingoWidgets.entitlements
+        INFOPLIST_FILE: BingoWidgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
   BingoTests:
     type: bundle.unit-test
     platform: iOS

@@ -19,8 +19,10 @@ Milestone 1 (solo card) is in progress:
 - [x] Backup export/import and a one-time import from the web version's JSON export
 - [ ] TestFlight build
 
-Next: M2 family sharing (CloudKit shared zones via `CKSyncEngine`, reactions, notifications),
-M3 widgets, M4 paywall and App Store release.
+Milestone 3 (started early): Home Screen widgets (small, medium, large) and Lock Screen
+widgets (circular, rectangular, inline), fed by a small JSON snapshot in the App Group.
+
+Next: M2 family sharing (reactions, notifications), M4 paywall and App Store release.
 
 ## Layout
 
@@ -31,6 +33,7 @@ Bingo/
   Logic/      pure, tested: BingoRules, Stats, YearRollover, GoalIdeas, BackupFile, LegacyImport
   Store/      Persistence (container + iCloud fallback), BoardStore (all writes), ImageTools
   Views/      SwiftUI
+BingoWidgets/ WidgetKit extension (reads the snapshot the app writes; shares Logic and a few views)
 BingoTests/   XCTest, placeholder data only
 Config/       Base.xcconfig (public placeholder bundle ID) + Local.xcconfig (gitignored)
 scripts/      personal-data scan, hook installer, export options
