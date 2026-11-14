@@ -1,9 +1,9 @@
+import CoreData
 import PhotosUI
-import SwiftData
 import SwiftUI
 
 struct GoalEditorView: View {
-    @Environment(\.modelContext) private var context
+    @Environment(\.persistence) private var persistence
     @Environment(\.dismiss) private var dismiss
     let board: Board
     let square: Int
@@ -14,7 +14,7 @@ struct GoalEditorView: View {
         NavigationStack {
             Group {
                 if let goal {
-                    GoalForm(goal: goal, editable: editable)
+                    GoalForm(goal: goal, editable: editable, showsReactions: board.family != nil)
                 } else {
                     ContentUnavailableView("Empty square", systemImage: "square.dashed")
                 }
@@ -24,7 +24,7 @@ struct GoalEditorView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
-                        BoardStore.save(context)
+                        BoardStore.save(persistence.context)
                         dismiss()
                     }
                 }
@@ -32,15 +32,18 @@ struct GoalEditorView: View {
         }
         .onAppear {
             guard goal == nil else { return }
-            goal = editable ? BoardStore.goal(at: square, on: board, in: context) : board.squares[square]
+            goal = editable ? BoardStore.goal(at: square, on: board, in: persistence) : board.squares[square]
         }
+        .onDisappear { BoardStore.save(persistence.context) }
     }
 }
 
 private struct GoalForm: View {
-    @Environment(\.modelContext) private var context
-    @Bindable var goal: Goal
+    @Environment(\.persistence) private var persistence
+    @EnvironmentObject private var identity: Identity
+    @ObservedObject var goal: Goal
     let editable: Bool
+    let showsReactions: Bool
 
     @State private var showIdeas = false
     @State private var addingEntry = false
@@ -50,7 +53,7 @@ private struct GoalForm: View {
     var body: some View {
         Form {
             Section("Goal") {
-                TextField("What do you want to do?", text: $goal.title, axis: .vertical)
+                TextField("What do you want to do?", text: $goal.titleText, axis: .vertical)
                     .lineLimit(1...4)
                     .font(.headline)
                     .disabled(!editable)
@@ -76,8 +79,14 @@ private struct GoalForm: View {
                 }
             }
 
+            if showsReactions && !goal.isEmpty {
+                Section("Reactions") {
+                    ReactionBar(goal: goal)
+                }
+            }
+
             Section("Notes") {
-                TextField("Plans, places, who's coming along", text: $goal.notes, axis: .vertical)
+                TextField("Plans, places, who's coming along", text: $goal.notesText, axis: .vertical)
                     .lineLimit(3...8)
                     .disabled(!editable)
             }
@@ -86,15 +95,14 @@ private struct GoalForm: View {
                 if editable && !goal.isEmpty {
                     Button { addingEntry = true } label: { Label("Add progress or a photo", systemImage: "plus.circle") }
                 }
-                ForEach(goal.sortedEntries) { entry in
+                ForEach(goal.sortedEntries, id: \.objectID) { entry in
                     EntryRow(entry: entry)
                         .contentShape(Rectangle())
                         .onTapGesture { if entry.photo != nil { viewing = entry } }
                         .swipeActions {
                             if editable {
                                 Button(role: .destructive) {
-                                    context.delete(entry)
-                                    BoardStore.save(context)
+                                    BoardStore.delete(entry, in: persistence.context)
                                 } label: { Label("Delete", systemImage: "trash") }
                             }
                         }
@@ -103,7 +111,7 @@ private struct GoalForm: View {
                 Text("Progress")
             } footer: {
                 if goal.sortedEntries.isEmpty {
-                    Text("Log steps along the way. Photos stay in your iCloud and are stripped of location data.")
+                    Text("Log steps along the way. Photos stay in iCloud and are stripped of location data.")
                 }
             }
 
@@ -113,17 +121,15 @@ private struct GoalForm: View {
                 }
             }
         }
-        .onChange(of: goal.title) { _, new in
-            if new.count > Limits.titleChars { goal.title = String(new.prefix(Limits.titleChars)) }
-            goal.updatedAt = Date()
+        .onChange(of: goal.titleText) { _, new in
+            if new.count > Limits.titleChars { goal.titleText = String(new.prefix(Limits.titleChars)) }
         }
-        .onChange(of: goal.notes) { _, new in
-            if new.count > Limits.notesChars { goal.notes = String(new.prefix(Limits.notesChars)) }
-            goal.updatedAt = Date()
+        .onChange(of: goal.notesText) { _, new in
+            if new.count > Limits.notesChars { goal.notesText = String(new.prefix(Limits.notesChars)) }
         }
         .sheet(isPresented: $showIdeas) {
             IdeasView { idea in
-                goal.title = idea.title
+                goal.titleText = idea.title
                 goal.category = idea.category
             }
         }
@@ -131,19 +137,57 @@ private struct GoalForm: View {
         .sheet(item: $viewing) { entry in PhotoView(entry: entry) }
         .confirmationDialog("Clear this square?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear goal, notes and photos", role: .destructive) {
-                for e in goal.entries ?? [] { context.delete(e) }
-                goal.title = ""
-                goal.notes = ""
+                for e in goal.entries ?? [] { persistence.context.delete(e) }
+                for r in goal.reactions ?? [] { persistence.context.delete(r) }
+                goal.titleText = ""
+                goal.notesText = ""
                 goal.status = .notStarted
                 goal.category = .other
-                BoardStore.save(context)
+                BoardStore.save(persistence.context)
+            }
+        }
+    }
+}
+
+struct ReactionBar: View {
+    @Environment(\.persistence) private var persistence
+    @EnvironmentObject private var identity: Identity
+    @ObservedObject var goal: Goal
+
+    var body: some View {
+        let reactions = goal.allReactions
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(BoardStore.reactionEmoji, id: \.self) { emoji in
+                    let count = reactions.filter { $0.emoji == emoji }.count
+                    let mine = reactions.contains { $0.emoji == emoji && $0.memberID == identity.userID }
+                    Button {
+                        BoardStore.toggleReaction(emoji, on: goal, by: identity.owner, in: persistence)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(emoji)
+                            if count > 0 { Text("\(count)").font(.caption.monospacedDigit()) }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(mine ? Theme.purple.opacity(0.2) : Color(.tertiarySystemFill), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(emoji) \(count)\(mine ? ", including you" : "")")
+                }
+            }
+            let names = Array(Set(reactions.compactMap(\.memberName))).sorted()
+            if !names.isEmpty {
+                Text(names.joined(separator: ", "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
 }
 
 private struct EntryRow: View {
-    let entry: LogEntry
+    @ObservedObject var entry: LogEntry
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -155,8 +199,8 @@ private struct EntryRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 4) {
-                if !entry.note.isEmpty { Text(entry.note) }
-                Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
+                if !entry.noteText.isEmpty { Text(entry.noteText) }
+                Text(entry.time.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -194,7 +238,7 @@ private struct PhotoView: View {
 }
 
 struct AddEntryView: View {
-    @Environment(\.modelContext) private var context
+    @Environment(\.persistence) private var persistence
     @Environment(\.dismiss) private var dismiss
     let goal: Goal
 
@@ -237,9 +281,9 @@ struct AddEntryView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        BoardStore.addEntry(note: note, photo: photoData, to: goal, in: context)
+                        BoardStore.addEntry(note: note, photo: photoData, to: goal, in: persistence)
                         if finishes { goal.status = .completed }
-                        BoardStore.save(context)
+                        BoardStore.save(persistence.context)
                         dismiss()
                     }
                     .disabled(loadingPhoto || (note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photoData == nil && !finishes))

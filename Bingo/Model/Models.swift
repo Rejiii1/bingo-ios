@@ -1,70 +1,91 @@
+import CoreData
 import Foundation
-import SwiftData
 
-// CloudKit-compatible SwiftData models: every stored property has a default,
-// relationships are optional, and there are no unique constraints. That lets the
-// same store sync through the user's private iCloud database.
+// Core Data + NSPersistentCloudKitContainer, so a family can be shared with
+// CKShare out of the box. CloudKit rules: every attribute optional or defaulted,
+// every relationship optional with an inverse, no unique constraints. Adding
+// attributes/entities is fine later; renaming or removing breaks sync.
 
-@Model
-final class Board {
-    var id: UUID = UUID()
-    var year: Int = 0
-    var title: String = ""
-    var createdAt: Date = Date()
-    var archivedAt: Date?
-    @Relationship(deleteRule: .cascade, inverse: \Goal.board)
-    var goals: [Goal]? = []
+@objc(Family)
+final class Family: NSManagedObject {
+    @NSManaged var uuid: UUID?
+    @NSManaged var name: String?
+    @NSManaged var createdAt: Date?
+    @NSManaged var boards: Set<Board>?
 
-    init(year: Int, title: String = "") {
-        self.year = year
-        self.title = title
-    }
+    var displayName: String { (name ?? "").isEmpty ? "Our Family" : (name ?? "") }
+    var allBoards: [Board] { Array(boards ?? []) }
+}
+
+@objc(Board)
+final class Board: NSManagedObject {
+    @NSManaged var uuid: UUID?
+    @NSManaged var year: Int64
+    @NSManaged var title: String?
+    @NSManaged var createdAt: Date?
+    @NSManaged var archivedAt: Date?
+    @NSManaged var ownerID: String?
+    @NSManaged var ownerName: String?
+    @NSManaged var goals: Set<Goal>?
+    @NSManaged var family: Family?
 
     var isArchived: Bool { archivedAt != nil }
+    var yearValue: Int { Int(year) }
+    var created: Date { createdAt ?? .distantPast }
+    var displayTitle: String { (title ?? "").isEmpty ? "\(year) Bingo" : (title ?? "") }
+    var ownerDisplayName: String { (ownerName ?? "").isEmpty ? "Someone" : (ownerName ?? "") }
 
-    var displayTitle: String { title.isEmpty ? "\(year) Bingo" : title }
+    var squares: [Goal?] { Board.squares(from: goals ?? []) }
+    var snapshot: [SquareState] { Board.snapshot(from: goals ?? []) }
 
-    /// Goals ordered by square, one per square. If sync ever produces two goals for
-    /// the same square, the most recently updated wins.
-    var squares: [Goal?] {
+    /// One goal per square. If sync ever produces two for the same square, the
+    /// most recently updated wins.
+    static func squares<S: Sequence>(from goals: S) -> [Goal?] where S.Element == Goal {
         var out = [Goal?](repeating: nil, count: BingoRules.squareCount)
-        for g in goals ?? [] where (0..<BingoRules.squareCount).contains(g.square) {
-            if let existing = out[g.square], existing.updatedAt >= g.updatedAt { continue }
-            out[g.square] = g
+        for g in goals where (0..<BingoRules.squareCount).contains(g.squareIndex) {
+            if let existing = out[g.squareIndex], existing.updated >= g.updated { continue }
+            out[g.squareIndex] = g
         }
         return out
     }
 
-    var snapshot: [SquareState] {
-        squares.map { g in
+    static func snapshot<S: Sequence>(from goals: S) -> [SquareState] where S.Element == Goal {
+        squares(from: goals).map { g in
             guard let g else { return SquareState() }
-            return SquareState(title: g.title, status: g.status, category: g.category)
+            return SquareState(title: g.titleText, status: g.status, category: g.category)
         }
     }
 }
 
-@Model
-final class Goal {
-    var id: UUID = UUID()
-    var square: Int = 0
-    var title: String = ""
-    var notes: String = ""
-    var categoryRaw: String = GoalCategory.other.rawValue
-    var statusRaw: String = GoalStatus.notStarted.rawValue
-    var updatedAt: Date = Date()
-    var completedAt: Date?
-    var board: Board?
-    @Relationship(deleteRule: .cascade, inverse: \LogEntry.goal)
-    var entries: [LogEntry]? = []
+@objc(Goal)
+final class Goal: NSManagedObject {
+    @NSManaged var uuid: UUID?
+    @NSManaged var square: Int64
+    @NSManaged var title: String?
+    @NSManaged var notes: String?
+    @NSManaged var categoryRaw: String?
+    @NSManaged var statusRaw: String?
+    @NSManaged var updatedAt: Date?
+    @NSManaged var completedAt: Date?
+    @NSManaged var board: Board?
+    @NSManaged var entries: Set<LogEntry>?
+    @NSManaged var reactions: Set<Reaction>?
 
-    init(square: Int, title: String = "", category: GoalCategory = .other) {
-        self.square = square
-        self.title = title
-        self.categoryRaw = category.rawValue
+    var squareIndex: Int { Int(square) }
+    var updated: Date { updatedAt ?? .distantPast }
+
+    var titleText: String {
+        get { title ?? "" }
+        set { title = newValue; updatedAt = Date() }
+    }
+
+    var notesText: String {
+        get { notes ?? "" }
+        set { notes = newValue; updatedAt = Date() }
     }
 
     var status: GoalStatus {
-        get { GoalStatus(rawValue: statusRaw) ?? .notStarted }
+        get { GoalStatus(rawValue: statusRaw ?? "") ?? .notStarted }
         set {
             statusRaw = newValue.rawValue
             completedAt = newValue == .completed ? (completedAt ?? Date()) : nil
@@ -73,34 +94,136 @@ final class Goal {
     }
 
     var category: GoalCategory {
-        get { GoalCategory(rawValue: categoryRaw) ?? .other }
+        get { GoalCategory(rawValue: categoryRaw ?? "") ?? .other }
         set { categoryRaw = newValue.rawValue; updatedAt = Date() }
     }
 
-    var isEmpty: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var isEmpty: Bool { titleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    var sortedEntries: [LogEntry] { (entries ?? []).sorted { $0.timestamp > $1.timestamp } }
+    var sortedEntries: [LogEntry] {
+        (entries ?? []).sorted { ($0.timestamp ?? .distantPast) > ($1.timestamp ?? .distantPast) }
+    }
+
+    var allReactions: [Reaction] {
+        (reactions ?? []).sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+    }
 }
 
 /// A progress note on a goal, optionally with one photo. Photos are re-encoded
 /// before they get here (no EXIF/GPS) and sync to iCloud as assets.
-@Model
-final class LogEntry {
-    var id: UUID = UUID()
-    var note: String = ""
-    var timestamp: Date = Date()
-    @Attribute(.externalStorage) var photo: Data?
-    @Attribute(.externalStorage) var thumbnail: Data?
-    var goal: Goal?
+@objc(LogEntry)
+final class LogEntry: NSManagedObject {
+    @NSManaged var uuid: UUID?
+    @NSManaged var note: String?
+    @NSManaged var timestamp: Date?
+    @NSManaged var photo: Data?
+    @NSManaged var thumbnail: Data?
+    @NSManaged var goal: Goal?
 
-    init(note: String, photo: Data? = nil, thumbnail: Data? = nil, timestamp: Date = Date()) {
-        self.note = note
-        self.photo = photo
-        self.thumbnail = thumbnail
-        self.timestamp = timestamp
-    }
+    var noteText: String { note ?? "" }
+    var time: Date { timestamp ?? .distantPast }
 }
 
-enum BingoSchema {
-    static let models: [any PersistentModel.Type] = [Board.self, Goal.self, LogEntry.self]
+/// One person's emoji on a goal. Separate records, so two people reacting at
+/// once never conflict.
+@objc(Reaction)
+final class Reaction: NSManagedObject {
+    @NSManaged var uuid: UUID?
+    @NSManaged var emoji: String?
+    @NSManaged var memberID: String?
+    @NSManaged var memberName: String?
+    @NSManaged var createdAt: Date?
+    @NSManaged var goal: Goal?
+}
+
+enum CoreDataModel {
+    /// Built in code (no .xcdatamodeld to keep in sync with XcodeGen). One shared
+    /// instance, so every container in the process uses the same entities.
+    static let model: NSManagedObjectModel = {
+        func attr(_ name: String, _ type: NSAttributeType, default value: Any? = nil, external: Bool = false) -> NSAttributeDescription {
+            let a = NSAttributeDescription()
+            a.name = name
+            a.attributeType = type
+            a.isOptional = true
+            a.defaultValue = value
+            a.allowsExternalBinaryDataStorage = external
+            return a
+        }
+        func entity(_ name: String, _ cls: AnyClass, _ attrs: [NSAttributeDescription]) -> NSEntityDescription {
+            let e = NSEntityDescription()
+            e.name = name
+            e.managedObjectClassName = NSStringFromClass(cls)
+            e.properties = attrs
+            return e
+        }
+        func relate(_ a: NSEntityDescription, _ aName: String, toMany aMany: Bool, _ aRule: NSDeleteRule,
+                    _ b: NSEntityDescription, _ bName: String, toMany bMany: Bool, _ bRule: NSDeleteRule) {
+            let ra = NSRelationshipDescription()
+            ra.name = aName
+            ra.destinationEntity = b
+            ra.minCount = 0
+            ra.maxCount = aMany ? 0 : 1
+            ra.isOptional = true
+            ra.deleteRule = aRule
+            let rb = NSRelationshipDescription()
+            rb.name = bName
+            rb.destinationEntity = a
+            rb.minCount = 0
+            rb.maxCount = bMany ? 0 : 1
+            rb.isOptional = true
+            rb.deleteRule = bRule
+            ra.inverseRelationship = rb
+            rb.inverseRelationship = ra
+            a.properties.append(ra)
+            b.properties.append(rb)
+        }
+
+        let family = entity("Family", Family.self, [
+            attr("uuid", .UUIDAttributeType),
+            attr("name", .stringAttributeType, default: ""),
+            attr("createdAt", .dateAttributeType),
+        ])
+        let board = entity("Board", Board.self, [
+            attr("uuid", .UUIDAttributeType),
+            attr("year", .integer64AttributeType, default: 0),
+            attr("title", .stringAttributeType, default: ""),
+            attr("createdAt", .dateAttributeType),
+            attr("archivedAt", .dateAttributeType),
+            attr("ownerID", .stringAttributeType, default: ""),
+            attr("ownerName", .stringAttributeType, default: ""),
+        ])
+        let goal = entity("Goal", Goal.self, [
+            attr("uuid", .UUIDAttributeType),
+            attr("square", .integer64AttributeType, default: 0),
+            attr("title", .stringAttributeType, default: ""),
+            attr("notes", .stringAttributeType, default: ""),
+            attr("categoryRaw", .stringAttributeType, default: GoalCategory.other.rawValue),
+            attr("statusRaw", .stringAttributeType, default: GoalStatus.notStarted.rawValue),
+            attr("updatedAt", .dateAttributeType),
+            attr("completedAt", .dateAttributeType),
+        ])
+        let entry = entity("LogEntry", LogEntry.self, [
+            attr("uuid", .UUIDAttributeType),
+            attr("note", .stringAttributeType, default: ""),
+            attr("timestamp", .dateAttributeType),
+            attr("photo", .binaryDataAttributeType, external: true),
+            attr("thumbnail", .binaryDataAttributeType, external: true),
+        ])
+        let reaction = entity("Reaction", Reaction.self, [
+            attr("uuid", .UUIDAttributeType),
+            attr("emoji", .stringAttributeType, default: ""),
+            attr("memberID", .stringAttributeType, default: ""),
+            attr("memberName", .stringAttributeType, default: ""),
+            attr("createdAt", .dateAttributeType),
+        ])
+
+        relate(family, "boards", toMany: true, .cascadeDeleteRule, board, "family", toMany: false, .nullifyDeleteRule)
+        relate(board, "goals", toMany: true, .cascadeDeleteRule, goal, "board", toMany: false, .nullifyDeleteRule)
+        relate(goal, "entries", toMany: true, .cascadeDeleteRule, entry, "goal", toMany: false, .nullifyDeleteRule)
+        relate(goal, "reactions", toMany: true, .cascadeDeleteRule, reaction, "goal", toMany: false, .nullifyDeleteRule)
+
+        let model = NSManagedObjectModel()
+        model.entities = [family, board, goal, entry, reaction]
+        return model
+    }()
 }

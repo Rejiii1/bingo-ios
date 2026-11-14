@@ -1,0 +1,287 @@
+import CloudKit
+import CoreData
+import SwiftUI
+import UIKit
+
+struct FamilyTab: View {
+    @Environment(\.persistence) private var persistence
+    @EnvironmentObject private var identity: Identity
+    @FetchRequest(fetchRequest: FamilyTab.familyRequest) private var families: FetchedResults<Family>
+    @FetchRequest(fetchRequest: CardTab.request) private var boards: FetchedResults<Board>
+
+    static var familyRequest: NSFetchRequest<Family> {
+        let r = NSFetchRequest<Family>(entityName: "Family")
+        r.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: true)]
+        return r
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let family = families.first {
+                    FamilyView(family: family)
+                } else {
+                    NoFamilyView(current: BoardStore.current(in: Array(boards), owner: identity.owner))
+                }
+            }
+            .navigationTitle(families.first?.displayName ?? "Family")
+        }
+    }
+}
+
+private struct NoFamilyView: View {
+    @Environment(\.persistence) private var persistence
+    let current: Board?
+    @State private var naming = false
+    @State private var name = ""
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            Image(systemName: "person.3.fill")
+                .font(.system(size: 56))
+                .foregroundStyle(Theme.purple.gradient)
+            Text("Play together")
+                .font(.title.bold())
+            Text("Make a family, invite people through Messages, and see each other's cards. Everyone keeps their own card and can cheer on the others.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Spacer()
+            if persistence.canShare {
+                Button {
+                    naming = true
+                } label: {
+                    Text("Create a family").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                Text("Got an invite? Open the link in Messages and it shows up here.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                Label("Sign in to iCloud in the Settings app to share with family.", systemImage: "icloud.slash")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(24)
+        .alert("Name your family", isPresented: $naming) {
+            TextField("The Bingo Crew", text: $name)
+            Button("Create") {
+                BoardStore.createFamily(named: name, bringing: current, in: persistence)
+                name = ""
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your current card joins the family.")
+        }
+    }
+}
+
+struct FamilyView: View {
+    @Environment(\.persistence) private var persistence
+    @EnvironmentObject private var identity: Identity
+    @ObservedObject var family: Family
+    @FetchRequest private var boards: FetchedResults<Board>
+    @FetchRequest(fetchRequest: CardTab.request) private var allBoards: FetchedResults<Board>
+
+    @State private var inviting = false
+    @State private var inviteError: String?
+    @State private var preparing = false
+
+    init(family: Family) {
+        self.family = family
+        let r = NSFetchRequest<Board>(entityName: "Board")
+        r.predicate = NSPredicate(format: "family == %@ AND archivedAt == nil", family)
+        r.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: true)]
+        _boards = FetchRequest(fetchRequest: r)
+    }
+
+    var body: some View {
+        let mine = boards.first { identity.isMine($0) }
+        let myCurrent = BoardStore.current(in: Array(allBoards), owner: identity.owner)
+        List {
+            Section("Cards") {
+                ForEach(boards, id: \.objectID) { board in
+                    NavigationLink {
+                        CardView(board: board, editable: identity.isMine(board))
+                    } label: {
+                        MemberRow(board: board, isMine: identity.isMine(board))
+                    }
+                }
+                if mine == nil, let myCurrent {
+                    Button {
+                        BoardStore.join(myCurrent, to: family, in: persistence)
+                    } label: {
+                        Label("Add my \(String(myCurrent.year)) card", systemImage: "plus.circle.fill")
+                    }
+                } else if mine == nil {
+                    Text("Start a card on the My Card tab, then add it here.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            FeedSection(boards: Array(boards))
+
+            Section {
+                if persistence.canShare {
+                    Button {
+                        Task { await invite() }
+                    } label: {
+                        Label(preparing ? "Preparing invite…" : "Invite or manage people", systemImage: "person.badge.plus")
+                    }
+                    .disabled(preparing)
+                }
+                if let mine {
+                    Button("Take my card out of this family", role: .destructive) {
+                        BoardStore.leave(mine, in: persistence)
+                    }
+                }
+            } footer: {
+                Text("Invites go through Messages or Mail. Everyone needs an Apple Account with iCloud. Cards and photos are stored in the family creator's iCloud.")
+            }
+        }
+        .alert("Couldn't prepare the invite", isPresented: Binding(get: { inviteError != nil }, set: { if !$0 { inviteError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(inviteError ?? "")
+        }
+    }
+
+    @MainActor
+    private func invite() async {
+        preparing = true
+        defer { preparing = false }
+        do {
+            let (share, container) = try await persistence.share(family)
+            CloudSharing.present(share: share, container: container, family: family, persistence: persistence)
+        } catch {
+            inviteError = "Check that you're signed in to iCloud and online, then try again."
+        }
+    }
+}
+
+private struct MemberRow: View {
+    @ObservedObject var board: Board
+    let isMine: Bool
+
+    var body: some View {
+        let snap = board.snapshot
+        let stats = Stats.card(snap)
+        HStack(spacing: 14) {
+            MiniGrid(squares: snap)
+                .frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isMine ? "You" : board.ownerDisplayName).font(.headline)
+                Text("\(stats.completed) of \(stats.total) done · \(stats.lines) \(stats.lines == 1 ? "bingo" : "bingos")")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Recent completions and progress notes across the family's cards.
+private struct FeedSection: View {
+    let boards: [Board]
+
+    struct Item: Identifiable {
+        let id: NSManagedObjectID
+        let who: String
+        let text: String
+        let goalTitle: String
+        let date: Date
+        let thumbnail: Data?
+        let isCompletion: Bool
+    }
+
+    var body: some View {
+        let items = feed()
+        if !items.isEmpty {
+            Section("Recent") {
+                ForEach(items) { item in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: item.isCompletion ? "checkmark.seal.fill" : "text.bubble.fill")
+                            .foregroundStyle(item.isCompletion ? Theme.green : Theme.blue)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(item.who) \(item.isCompletion ? "finished" : "made progress on") \(item.goalTitle)")
+                                .font(.subheadline.weight(.semibold))
+                            if !item.text.isEmpty { Text(item.text).font(.subheadline) }
+                            Text(item.date.formatted(.relative(presentation: .named)))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        if let data = item.thumbnail, let ui = UIImage(data: data) {
+                            Image(uiImage: ui)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 44, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func feed() -> [Item] {
+        var out: [Item] = []
+        for board in boards {
+            for goal in board.goals ?? [] where !goal.isEmpty {
+                if goal.status == .completed, let done = goal.completedAt {
+                    out.append(Item(id: goal.objectID, who: board.ownerDisplayName, text: "", goalTitle: goal.titleText,
+                                    date: done, thumbnail: nil, isCompletion: true))
+                }
+                for e in goal.entries ?? [] {
+                    out.append(Item(id: e.objectID, who: board.ownerDisplayName, text: e.noteText, goalTitle: goal.titleText,
+                                    date: e.time, thumbnail: e.thumbnail, isCompletion: false))
+                }
+            }
+        }
+        return Array(out.sorted { $0.date > $1.date }.prefix(30))
+    }
+}
+
+/// Presents Apple's share sheet for inviting people and managing who's in.
+enum CloudSharing {
+    static func present(share: CKShare, container: CKContainer, family: Family, persistence: Persistence) {
+        let controller = UICloudSharingController(share: share, container: container)
+        controller.availablePermissions = [.allowReadWrite, .allowPrivate]
+        let delegate = Delegate(family: family, persistence: persistence)
+        controller.delegate = delegate
+        objc_setAssociatedObject(controller, &Delegate.key, delegate, .OBJC_ASSOCIATION_RETAIN)
+        topViewController()?.present(controller, animated: true)
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        var top = scene?.windows.first { $0.isKeyWindow }?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        return top
+    }
+
+    final class Delegate: NSObject, UICloudSharingControllerDelegate {
+        static var key: UInt8 = 0
+        let family: Family
+        let persistence: Persistence
+
+        init(family: Family, persistence: Persistence) {
+            self.family = family
+            self.persistence = persistence
+        }
+
+        func itemTitle(for csc: UICloudSharingController) -> String? { family.displayName }
+
+        func cloudSharingController(_ csc: UICloudSharingController, failedToSaveShareWithError error: Error) {}
+
+        func cloudSharingControllerDidSaveShare(_ csc: UICloudSharingController) {
+            if let share = csc.share { persistence.persistUpdated(share, for: family) }
+        }
+
+        func cloudSharingControllerDidStopSharing(_ csc: UICloudSharingController) {
+            if let share = csc.share { persistence.stoppedSharing(share, for: family) }
+        }
+    }
+}

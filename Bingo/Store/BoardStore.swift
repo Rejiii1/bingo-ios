@@ -1,112 +1,276 @@
+import CoreData
 import Foundation
-import SwiftData
 
 /// All writes go through here so views stay simple and the rules live in one place.
 enum BoardStore {
-    static func allBoards(_ context: ModelContext) -> [Board] {
-        let d = FetchDescriptor<Board>(sortBy: [SortDescriptor(\Board.createdAt, order: .reverse)])
-        return (try? context.fetch(d)) ?? []
+    // MARK: Fetching
+
+    static func fetch<T: NSManagedObject>(_ entity: String, _ predicate: NSPredicate? = nil, in context: NSManagedObjectContext) -> [T] {
+        let request = NSFetchRequest<T>(entityName: entity)
+        request.predicate = predicate
+        return (try? context.fetch(request)) ?? []
     }
 
-    /// The card shown on the main tab: the newest one that isn't archived.
-    static func current(in boards: [Board]) -> Board? {
-        boards.filter { !$0.isArchived }.max { ($0.year, $0.createdAt) < ($1.year, $1.createdAt) }
+    static func allBoards(_ context: NSManagedObjectContext) -> [Board] {
+        let boards: [Board] = fetch("Board", in: context)
+        return boards.sorted { $0.created > $1.created }
+    }
+
+    static func myBoards(_ owner: Owner, in context: NSManagedObjectContext) -> [Board] {
+        allBoards(context).filter { $0.ownerID == owner.id }
+    }
+
+    static func families(_ context: NSManagedObjectContext) -> [Family] {
+        let families: [Family] = fetch("Family", in: context)
+        return families.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+    }
+
+    /// The card shown on the main tab: my newest one that isn't archived.
+    static func current(in boards: [Board], owner: Owner) -> Board? {
+        boards.filter { !$0.isArchived && $0.ownerID == owner.id }
+            .max { ($0.year, $0.created) < ($1.year, $1.created) }
+    }
+
+    // MARK: Inserting
+
+    private static func insert<T: NSManagedObject>(_ entity: String, near store: NSPersistentStore?, in context: NSManagedObjectContext) -> T {
+        let object = NSEntityDescription.insertNewObject(forEntityName: entity, into: context) as! T
+        if let store, context.persistentStoreCoordinator?.persistentStores.contains(store) == true {
+            context.assign(object, to: store)
+        }
+        return object
     }
 
     @discardableResult
-    static func createBoard(year: Int, from squares: [SquareState]? = nil, in context: ModelContext) -> Board {
-        let board = Board(year: year)
-        context.insert(board)
+    static func createBoard(year: Int, owner: Owner, from squares: [SquareState]? = nil,
+                            family: Family? = nil, in persistence: Persistence) -> Board {
+        let context = persistence.context
+        let store = family.map { persistence.store(of: $0) } ?? persistence.privateStore
+        let board: Board = insert("Board", near: store, in: context)
+        board.uuid = UUID()
+        board.year = Int64(year)
+        board.createdAt = Date()
+        board.ownerID = owner.id
+        board.ownerName = owner.name
+        board.family = family
         let seed = squares ?? Array(repeating: SquareState(), count: BingoRules.squareCount)
         for (i, sq) in seed.prefix(BingoRules.squareCount).enumerated() {
-            let g = Goal(square: i, title: sq.title, category: sq.category)
+            let g: Goal = insert("Goal", near: store, in: context)
+            g.uuid = UUID()
+            g.square = Int64(i)
+            g.title = sq.title
+            g.categoryRaw = sq.category.rawValue
             g.statusRaw = sq.status.rawValue
-            if sq.status == .completed { g.completedAt = Date() }
-            context.insert(g)
+            g.completedAt = sq.status == .completed ? Date() : nil
+            g.updatedAt = Date()
             g.board = board
         }
         save(context)
         return board
     }
 
-    static func goal(at square: Int, on board: Board, in context: ModelContext) -> Goal {
+    static func goal(at square: Int, on board: Board, in persistence: Persistence) -> Goal {
         if let g = board.squares[square] { return g }
-        let g = Goal(square: square)
-        context.insert(g)
+        let g: Goal = insert("Goal", near: persistence.store(of: board), in: persistence.context)
+        g.uuid = UUID()
+        g.square = Int64(square)
+        g.updatedAt = Date()
         g.board = board
+        save(persistence.context)
         return g
     }
 
-    static func fillWithIdeas(_ board: Board, in context: ModelContext) {
+    static func fillWithIdeas(_ board: Board, in persistence: Persistence) {
         var rng = SystemRandomNumberGenerator()
         let before = board.snapshot
         let filled = GoalIdeas.fill(before, using: &rng)
         for (i, sq) in filled.enumerated() where !before[i].hasGoal && sq.hasGoal {
-            let g = goal(at: i, on: board, in: context)
-            g.title = sq.title
+            let g = goal(at: i, on: board, in: persistence)
+            g.titleText = sq.title
             g.category = sq.category
         }
-        save(context)
+        save(persistence.context)
     }
 
-    static func archive(_ board: Board, in context: ModelContext) {
+    static func addEntry(note: String, photo: Data?, to goal: Goal, in persistence: Persistence) {
+        let encoded = photo.flatMap(ImageTools.encode)
+        let entry: LogEntry = insert("LogEntry", near: persistence.store(of: goal), in: persistence.context)
+        entry.uuid = UUID()
+        entry.note = Clean.text(note, max: Limits.noteChars, multiline: true)
+        entry.timestamp = Date()
+        entry.photo = encoded?.photo
+        entry.thumbnail = encoded?.thumbnail
+        entry.goal = goal
+        goal.updatedAt = Date()
+        save(persistence.context)
+    }
+
+    // MARK: Reactions
+
+    static let reactionEmoji = ["🎉", "❤️", "👏", "🔥", "😮"]
+
+    /// Adds my reaction, or removes it if I already reacted with that emoji.
+    static func toggleReaction(_ emoji: String, on goal: Goal, by owner: Owner, in persistence: Persistence) {
+        guard reactionEmoji.contains(emoji) else { return }
+        if let existing = goal.allReactions.first(where: { $0.memberID == owner.id && $0.emoji == emoji }) {
+            persistence.context.delete(existing)
+        } else {
+            let r: Reaction = insert("Reaction", near: persistence.store(of: goal), in: persistence.context)
+            r.uuid = UUID()
+            r.emoji = emoji
+            r.memberID = owner.id
+            r.memberName = owner.name
+            r.createdAt = Date()
+            r.goal = goal
+        }
+        save(persistence.context)
+    }
+
+    // MARK: Lifecycle
+
+    static func archive(_ board: Board, in context: NSManagedObjectContext) {
         board.archivedAt = Date()
         save(context)
     }
 
-    static func unarchive(_ board: Board, in context: ModelContext) {
+    static func unarchive(_ board: Board, in context: NSManagedObjectContext) {
         board.archivedAt = nil
         save(context)
     }
 
-    /// Archives the card and starts the next one, optionally carrying over
-    /// goals that weren't finished.
+    /// Archives the card and starts the next one in the same place (solo or
+    /// family), optionally carrying over goals that weren't finished.
     @discardableResult
-    static func rollOver(_ board: Board, toYear year: Int, carryUnfinished: Bool, in context: ModelContext) -> Board {
+    static func rollOver(_ board: Board, toYear year: Int, carryUnfinished: Bool, owner: Owner, in persistence: Persistence) -> Board {
         let squares = carryUnfinished ? YearRollover.carryOver(board.snapshot) : nil
         board.archivedAt = Date()
-        return createBoard(year: year, from: squares, in: context)
+        return createBoard(year: year, owner: owner, from: squares, family: board.family, in: persistence)
     }
 
-    static func delete(_ board: Board, in context: ModelContext) {
-        context.delete(board)
+    static func delete(_ object: NSManagedObject, in context: NSManagedObjectContext) {
+        context.delete(object)
         save(context)
     }
 
-    static func deleteEverything(in context: ModelContext) {
-        for b in allBoards(context) { context.delete(b) }
+    static func deleteMyCards(_ owner: Owner, in context: NSManagedObjectContext) {
+        for b in myBoards(owner, in: context) { context.delete(b) }
         save(context)
     }
 
-    static func addEntry(note: String, photo: Data?, to goal: Goal, in context: ModelContext) {
-        let encoded = photo.flatMap(ImageTools.encode)
-        let entry = LogEntry(
-            note: Clean.text(note, max: Limits.noteChars, multiline: true),
-            photo: encoded?.photo,
-            thumbnail: encoded?.thumbnail
-        )
-        context.insert(entry)
-        entry.goal = goal
-        goal.updatedAt = Date()
+    static func reassignOwner(from oldID: String, to owner: Owner, in persistence: Persistence) {
+        let context = persistence.context
+        for b in allBoards(context) where b.ownerID == oldID {
+            b.ownerID = owner.id
+        }
+        let reactions: [Reaction] = fetch("Reaction", NSPredicate(format: "memberID == %@", oldID), in: context)
+        for r in reactions { r.memberID = owner.id }
         save(context)
     }
 
-    static func save(_ context: ModelContext) {
+    static func rename(_ owner: Owner, in context: NSManagedObjectContext) {
+        for b in myBoards(owner, in: context) where b.ownerName != owner.name { b.ownerName = owner.name }
+        save(context)
+    }
+
+    // MARK: Families
+
+    @discardableResult
+    static func createFamily(named name: String, bringing board: Board?, in persistence: Persistence) -> Family {
+        let family: Family = insert("Family", near: persistence.privateStore, in: persistence.context)
+        family.uuid = UUID()
+        family.name = Clean.text(name, max: Limits.boardTitleChars)
+        family.createdAt = Date()
+        save(persistence.context)
+        if let board { join(board, to: family, in: persistence) }
+        return family
+    }
+
+    /// Puts my card into a family. Objects can't span stores, so a card going
+    /// into a family someone else shared with me is copied there and the
+    /// private original removed.
+    @discardableResult
+    static func join(_ board: Board, to family: Family, in persistence: Persistence) -> Board {
+        let target = persistence.store(of: family)
+        if persistence.store(of: board) == target {
+            board.family = family
+            save(persistence.context)
+            return board
+        }
+        let copy = deepCopy(board, into: target, in: persistence.context)
+        copy.family = family
+        persistence.context.delete(board)
+        save(persistence.context)
+        return copy
+    }
+
+    /// Takes my card back out of a family, as a private solo card.
+    @discardableResult
+    static func leave(_ board: Board, in persistence: Persistence) -> Board {
+        if persistence.store(of: board) == persistence.privateStore {
+            board.family = nil
+            save(persistence.context)
+            return board
+        }
+        let copy = deepCopy(board, into: persistence.privateStore, in: persistence.context)
+        persistence.context.delete(board)
+        save(persistence.context)
+        return copy
+    }
+
+    private static func deepCopy(_ board: Board, into store: NSPersistentStore?, in context: NSManagedObjectContext) -> Board {
+        let b: Board = insert("Board", near: store, in: context)
+        b.uuid = UUID()
+        b.year = board.year
+        b.title = board.title
+        b.createdAt = board.createdAt
+        b.archivedAt = board.archivedAt
+        b.ownerID = board.ownerID
+        b.ownerName = board.ownerName
+        for g in board.goals ?? [] {
+            let ng: Goal = insert("Goal", near: store, in: context)
+            ng.uuid = UUID()
+            ng.square = g.square
+            ng.title = g.title
+            ng.notes = g.notes
+            ng.categoryRaw = g.categoryRaw
+            ng.statusRaw = g.statusRaw
+            ng.updatedAt = g.updatedAt
+            ng.completedAt = g.completedAt
+            ng.board = b
+            for e in g.entries ?? [] {
+                let ne: LogEntry = insert("LogEntry", near: store, in: context)
+                ne.uuid = UUID()
+                ne.note = e.note
+                ne.timestamp = e.timestamp
+                ne.photo = e.photo
+                ne.thumbnail = e.thumbnail
+                ne.goal = ng
+            }
+        }
+        return b
+    }
+
+    static func save(_ context: NSManagedObjectContext) {
+        guard context.hasChanges else { return }
         try? context.save()
     }
 
     // MARK: Backup
 
-    static func exportFile(_ context: ModelContext) throws -> Data {
-        let boards = allBoards(context).map { b in
+    /// Exports my cards only; other family members' cards are theirs.
+    static func exportFile(_ owner: Owner, in context: NSManagedObjectContext) throws -> Data {
+        let boards = myBoards(owner, in: context).map { b in
             BackupFile.BoardDTO(
-                id: b.id, year: b.year, title: b.title, createdAt: b.createdAt, archivedAt: b.archivedAt,
+                id: b.uuid ?? UUID(), year: b.yearValue, title: b.title ?? "", createdAt: b.created,
+                archivedAt: b.archivedAt,
                 goals: b.squares.compactMap { $0 }.filter { !$0.isEmpty }.map { g in
                     BackupFile.GoalDTO(
-                        id: g.id, square: g.square, title: g.title, notes: g.notes,
-                        category: g.categoryRaw, status: g.statusRaw, updatedAt: g.updatedAt,
+                        id: g.uuid ?? UUID(), square: g.squareIndex, title: g.titleText, notes: g.notesText,
+                        category: g.category.rawValue, status: g.status.rawValue, updatedAt: g.updated,
                         completedAt: g.completedAt,
-                        entries: g.sortedEntries.map { BackupFile.EntryDTO(id: $0.id, note: $0.note, timestamp: $0.timestamp, photo: $0.photo) }
+                        entries: g.sortedEntries.map {
+                            BackupFile.EntryDTO(id: $0.uuid ?? UUID(), note: $0.noteText, timestamp: $0.time, photo: $0.photo)
+                        }
                     )
                 }
             )
@@ -114,32 +278,42 @@ enum BoardStore {
         return try BackupFile(exportedAt: Date(), boards: boards).encoded()
     }
 
-    /// Adds boards from a backup. Boards already on this device (same id) are
-    /// skipped, so importing the same file twice doesn't duplicate anything.
+    /// Adds cards from a backup as my private cards. Cards already here (same id)
+    /// are skipped, so importing the same file twice doesn't duplicate anything.
     @discardableResult
-    static func importBoards(_ dtos: [BackupFile.BoardDTO], in context: ModelContext) -> Int {
-        let existing = Set(allBoards(context).map(\.id))
+    static func importBoards(_ dtos: [BackupFile.BoardDTO], owner: Owner, in persistence: Persistence) -> Int {
+        let context = persistence.context
+        let existing = Set(allBoards(context).compactMap(\.uuid))
+        let store = persistence.privateStore
         var added = 0
         for dto in dtos where !existing.contains(dto.id) {
-            let board = Board(year: dto.year, title: dto.title)
-            board.id = dto.id
+            let board: Board = insert("Board", near: store, in: context)
+            board.uuid = dto.id
+            board.year = Int64(dto.year)
+            board.title = dto.title
             board.createdAt = dto.createdAt
             board.archivedAt = dto.archivedAt
-            context.insert(board)
+            board.ownerID = owner.id
+            board.ownerName = owner.name
             for gd in dto.goals {
-                let g = Goal(square: gd.square, title: gd.title, category: GoalCategory(rawValue: gd.category) ?? .other)
-                g.id = gd.id
+                let g: Goal = insert("Goal", near: store, in: context)
+                g.uuid = gd.id
+                g.square = Int64(gd.square)
+                g.title = gd.title
                 g.notes = gd.notes
+                g.categoryRaw = gd.category
                 g.statusRaw = gd.status
                 g.completedAt = gd.completedAt
                 g.updatedAt = gd.updatedAt
-                context.insert(g)
                 g.board = board
                 for ed in gd.entries {
                     let encoded = ed.photo.flatMap(ImageTools.encode)
-                    let e = LogEntry(note: ed.note, photo: encoded?.photo, thumbnail: encoded?.thumbnail, timestamp: ed.timestamp)
-                    e.id = ed.id
-                    context.insert(e)
+                    let e: LogEntry = insert("LogEntry", near: store, in: context)
+                    e.uuid = ed.id
+                    e.note = ed.note
+                    e.timestamp = ed.timestamp
+                    e.photo = encoded?.photo
+                    e.thumbnail = encoded?.thumbnail
                     e.goal = g
                 }
             }
@@ -147,5 +321,11 @@ enum BoardStore {
         }
         save(context)
         return added
+    }
+}
+
+extension WidgetSnapshot {
+    init<S: Sequence>(board: Board, goals: S) where S.Element == Goal {
+        self.init(title: board.displayTitle, year: board.yearValue, squares: Board.snapshot(from: goals))
     }
 }

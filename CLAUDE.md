@@ -1,7 +1,8 @@
 # Goal Bingo (iOS) — Project Guide for Claude
 
 Native SwiftUI iPhone app: a yearly 4×4 bingo card of goals. Ported from a self-hosted web app,
-but with **no server**: SwiftData on device, synced through the user's private iCloud database.
+but with **no server**: Core Data on device, mirrored to iCloud by `NSPersistentCloudKitContainer`
+(private store for my data and families I own, shared store for families shared with me).
 Read README.md first.
 
 ## Hard rule: no personal data in this repo
@@ -25,9 +26,14 @@ Commit with a GitHub noreply email.
 
 ## Invariants
 
-- **Models must stay CloudKit-compatible**: every stored property has a default or is
-  optional, relationships are optional, no `@Attribute(.unique)`, no required ordering. Adding a
+- **Models must stay CloudKit-compatible**: every attribute optional or defaulted, every
+  relationship optional with an inverse, no unique constraints, no Deny delete rules.
+  The model is built in code (`CoreDataModel.model`), one shared instance. Adding a
   model or property is fine; renaming or removing one breaks sync for existing users.
+- All writes go through `BoardStore`. New objects must be assigned to the same store as the
+  objects they relate to (`insert(_:near:)`); objects can't span the private and shared stores.
+- Ownership is `Board.ownerID` (iCloud user record name, local stand-in until resolved). Only
+  the owner edits a card; anyone in the family can add reactions. Export only exports my cards.
 - All writes go through `BoardStore`. Pure rules live in `Logic/` and get tests.
 - Bingo lines are rows, columns and both diagonals of a 4×4 card; empty squares never count.
 - Everything from a file goes through `BackupFile.sanitized()` / `LegacyImport` and photos
@@ -41,6 +47,5 @@ Commit with a GitHub noreply email.
 
 ## Roadmap
 
-M1 solo card (this) → M2 family sharing over CloudKit shared zones (`CKSyncEngine`; SwiftData's
-built-in sync can't do shared zones), reactions, CloudKit-subscription notifications → M3
-archive polish + widgets → M4 paywall, store listing, ship before New Year.
+M1 solo card ✓ → M2 family sharing (done: CKShare families, reactions, feed; next: notifications)
+→ M3 widgets ✓ → M4 paywall, store listing, ship before New Year.

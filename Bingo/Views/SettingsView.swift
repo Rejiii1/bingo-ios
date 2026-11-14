@@ -1,10 +1,11 @@
-import SwiftData
+import CoreData
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
-    @Environment(\.modelContext) private var context
-    @Environment(\.storeMode) private var mode
+    @Environment(\.persistence) private var persistence
+    @EnvironmentObject private var identity: Identity
+    @State private var nameText = ""
 
     @State private var exportDoc: BackupDocument?
     @State private var exporting = false
@@ -21,6 +22,16 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                    TextField("Your name", text: $nameText)
+                        .textContentType(.givenName)
+                        .onSubmit(saveName)
+                } header: {
+                    Text("You")
+                } footer: {
+                    Text("Shown to your family next to your card and reactions.")
+                }
+
+                Section {
                     Label(syncTitle, systemImage: syncSymbol)
                 } header: {
                     Text("Sync")
@@ -31,7 +42,7 @@ struct SettingsView: View {
                 Section {
                     Button {
                         do {
-                            exportDoc = BackupDocument(data: try BoardStore.exportFile(context))
+                            exportDoc = BackupDocument(data: try BoardStore.exportFile(identity.owner, in: persistence.context))
                             exporting = true
                         } catch {
                             message = "Couldn't create the backup."
@@ -67,10 +78,12 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Button("Delete all cards", role: .destructive) { confirmDeleteAll = true }
+                    Button("Delete all my cards", role: .destructive) { confirmDeleteAll = true }
                 }
             }
             .navigationTitle("Settings")
+            .onAppear { nameText = identity.displayName }
+            .onDisappear(perform: saveName)
             .fileExporter(
                 isPresented: $exporting,
                 document: exportDoc,
@@ -85,16 +98,16 @@ struct SettingsView: View {
             .confirmationDialog("Which card is yours?", isPresented: $choosingLegacy, titleVisibility: .visible) {
                 ForEach(legacyMembers) { m in
                     Button("\(m.name) (\(m.board.goals.count) goals)") {
-                        let added = BoardStore.importBoards([m.board], in: context)
+                        let added = BoardStore.importBoards([m.board], owner: identity.owner, in: persistence)
                         message = added > 0 ? "Imported \(m.name)'s card." : "That card is already here."
                     }
                 }
             } message: {
                 Text("The web version holds a card for each person. Pick the one to bring to this iPhone.")
             }
-            .confirmationDialog("Delete every card?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+            .confirmationDialog("Delete all your cards?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
                 Button("Delete everything", role: .destructive) {
-                    BoardStore.deleteEverything(in: context)
+                    BoardStore.deleteMyCards(identity.owner, in: persistence.context)
                     message = "All cards deleted."
                 }
             } message: {
@@ -104,6 +117,13 @@ struct SettingsView: View {
                 Button("OK", role: .cancel) {}
             }
         }
+    }
+
+    private func saveName() {
+        let clean = Clean.text(nameText, max: 40)
+        guard clean != identity.displayName else { return }
+        identity.displayName = clean
+        BoardStore.rename(identity.owner, in: persistence.context)
     }
 
     private func handleImport(_ result: Result<URL, Error>) {
@@ -118,7 +138,7 @@ struct SettingsView: View {
         case .backup:
             do {
                 let file = try BackupFile.decode(data)
-                let added = BoardStore.importBoards(file.boards, in: context)
+                let added = BoardStore.importBoards(file.boards, owner: identity.owner, in: persistence)
                 message = added == 0 ? "Those cards are already here." : "Imported \(added) card\(added == 1 ? "" : "s")."
             } catch {
                 message = (error as? LocalizedError)?.errorDescription ?? "Couldn't import that file."
@@ -135,7 +155,7 @@ struct SettingsView: View {
     }
 
     private var syncTitle: String {
-        switch mode {
+        switch persistence.mode {
         case .iCloud: "Syncing with iCloud"
         case .localOnly: "On this iPhone only"
         case .inMemory: "Storage unavailable"
@@ -143,7 +163,7 @@ struct SettingsView: View {
     }
 
     private var syncSymbol: String {
-        switch mode {
+        switch persistence.mode {
         case .iCloud: "checkmark.icloud"
         case .localOnly: "iphone"
         case .inMemory: "exclamationmark.triangle"
@@ -151,7 +171,7 @@ struct SettingsView: View {
     }
 
     private var syncDetail: String {
-        switch mode {
+        switch persistence.mode {
         case .iCloud: "Your cards and photos sync to your other devices through your own iCloud account."
         case .localOnly: "Sign in to iCloud in the Settings app to sync your cards across devices."
         case .inMemory: "Changes won't be saved. Restart the app, and export a backup if this keeps happening."
