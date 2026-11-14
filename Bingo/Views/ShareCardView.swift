@@ -52,7 +52,8 @@ struct ShareCardView: View {
 
 struct ShareCardSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let board: Board
+    let title: String
+    let squares: [SquareState]
     @State private var image: UIImage?
 
     var body: some View {
@@ -65,7 +66,7 @@ struct ShareCardSheet: View {
                         .scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .shadow(radius: 10, y: 4)
-                    ShareLink(item: picture, preview: SharePreview(board.displayTitle, image: picture)) {
+                    ShareLink(item: picture, preview: SharePreview(title, image: picture)) {
                         Label("Share", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
                     }
@@ -86,7 +87,7 @@ struct ShareCardSheet: View {
     }
 
     private func render() {
-        let renderer = ImageRenderer(content: ShareCardView(title: board.displayTitle, squares: board.snapshot))
+        let renderer = ImageRenderer(content: ShareCardView(title: title, squares: squares))
         renderer.scale = 3
         image = renderer.uiImage
     }

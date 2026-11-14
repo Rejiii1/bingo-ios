@@ -3,7 +3,8 @@
 A yearly 4×4 bingo card of personal goals. Mark goals in progress or done, log progress with
 photos, get a bingo for four in a row and a blackout for all sixteen, then share the card as an
 image. Native SwiftUI port of the self-hosted *Bucket List Bingo* web app, with **no server**:
-data lives on the phone (SwiftData) and syncs through the user's own iCloud.
+data lives on the phone (Core Data) and syncs through the user's own iCloud. Families share
+cards with CloudKit sharing (invites through Messages), with no server of ours in between.
 
 ## Status
 
@@ -22,16 +23,24 @@ Milestone 1 (solo card) is in progress:
 Milestone 3 (started early): Home Screen widgets (small, medium, large) and Lock Screen
 widgets (circular, rectangular, inline), fed by a small JSON snapshot in the App Group.
 
-Next: M2 family sharing (reactions, notifications), M4 paywall and App Store release.
+Milestone 2 (family), first pass:
+
+- [x] Create a family and invite people with Apple's share sheet (CloudKit `CKShare`)
+- [x] Each person adds their own card; others' cards are read-only
+- [x] Emoji reactions and a recent-activity feed
+- [ ] Notifications when someone finishes a goal (CloudKit subscriptions)
+
+Next: notifications, M4 paywall and App Store release.
 
 ## Layout
 
 ```
 Bingo/
   App/        entry point, tabs
-  Model/      SwiftData models (CloudKit-compatible)
+  Model/      Core Data entities, model built in code (CloudKit-compatible)
   Logic/      pure, tested: BingoRules, Stats, YearRollover, GoalIdeas, BackupFile, LegacyImport
-  Store/      Persistence (container + iCloud fallback), BoardStore (all writes), ImageTools
+  Store/      Persistence (private + shared iCloud stores, local fallback), BoardStore (all writes),
+              Identity (who "me" is), ImageTools, WidgetSync
   Views/      SwiftUI
 BingoWidgets/ WidgetKit extension (reads the snapshot the app writes; shares Logic and a few views)
 BingoTests/   XCTest, placeholder data only

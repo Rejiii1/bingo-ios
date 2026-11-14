@@ -62,6 +62,7 @@ targets:
         UIBackgroundModes:
           - remote-notification
         CloudKitContainerIdentifier: iCloud.$(PRODUCT_BUNDLE_IDENTIFIER)
+        CKSharingSupported: true
         AppGroupIdentifier: group.$(BUNDLE_ID_PREFIX).goalbingo
     settings:
       base:

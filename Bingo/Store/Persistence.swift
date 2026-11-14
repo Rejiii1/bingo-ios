@@ -1,32 +1,153 @@
+import CloudKit
+import CoreData
 import Foundation
-import SwiftData
 
-enum Persistence {
+/// Owns the Core Data stack. With iCloud: a private store (my cards, and
+/// families I own) and a shared store (families others shared with me), both
+/// mirrored by NSPersistentCloudKitContainer. Without iCloud: one local store at
+/// the same path, so signing in later starts syncing what's there.
+final class Persistence {
     enum Mode: Equatable { case iCloud, localOnly, inMemory }
 
-    /// Opens the store with iCloud sync to the user's private database. If the
-    /// user isn't signed in to iCloud or CloudKit setup fails, it uses the same
-    /// on-device store without sync, so the app still works. Both modes share one
-    /// store file, so signing in later starts syncing what's already there.
-    static func makeContainer(inMemory: Bool = false) -> (ModelContainer, Mode) {
-        let schema = Schema(BingoSchema.models)
+    let container: NSPersistentContainer
+    let mode: Mode
+    private(set) var privateStore: NSPersistentStore?
+    private(set) var sharedStore: NSPersistentStore?
+    let cloudKitContainerID: String?
+
+    var context: NSManagedObjectContext { container.viewContext }
+    var cloudKit: NSPersistentCloudKitContainer? { mode == .iCloud ? container as? NSPersistentCloudKitContainer : nil }
+    var canShare: Bool { cloudKit != nil && sharedStore != nil }
+
+    static let shared = Persistence()
+
+    init(inMemory: Bool = false) {
         let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        let id = Bundle.main.object(forInfoDictionaryKey: "CloudKitContainerIdentifier") as? String
+        let validID = (id?.isEmpty == false && id?.contains("$(") == false) ? id : nil
+
         if inMemory || isTesting {
-            let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-            return (try! ModelContainer(for: schema, configurations: config), .inMemory)
+            let c = NSPersistentContainer(name: "Bingo", managedObjectModel: CoreDataModel.model)
+            let d = NSPersistentStoreDescription()
+            d.type = NSInMemoryStoreType
+            c.persistentStoreDescriptions = [d]
+            c.loadPersistentStores { _, _ in }
+            container = c
+            mode = .inMemory
+            cloudKitContainerID = nil
+            privateStore = c.persistentStoreCoordinator.persistentStores.first
+            Persistence.configure(c.viewContext)
+            return
         }
-        if let id = Bundle.main.object(forInfoDictionaryKey: "CloudKitContainerIdentifier") as? String,
-           !id.isEmpty, !id.contains("$("),
-           FileManager.default.ubiquityIdentityToken != nil {
-            let config = ModelConfiguration(schema: schema, cloudKitDatabase: .private(id))
-            if let c = try? ModelContainer(for: schema, configurations: config) { return (c, .iCloud) }
+
+        let dir = Persistence.storeDirectory()
+        if let validID, FileManager.default.ubiquityIdentityToken != nil {
+            let c = NSPersistentCloudKitContainer(name: "Bingo", managedObjectModel: CoreDataModel.model)
+            let priv = Persistence.description(dir.appendingPathComponent("private.sqlite"))
+            let privOptions = NSPersistentCloudKitContainerOptions(containerIdentifier: validID)
+            privOptions.databaseScope = .private
+            priv.cloudKitContainerOptions = privOptions
+            let shared = Persistence.description(dir.appendingPathComponent("shared.sqlite"))
+            let sharedOptions = NSPersistentCloudKitContainerOptions(containerIdentifier: validID)
+            sharedOptions.databaseScope = .shared
+            shared.cloudKitContainerOptions = sharedOptions
+            c.persistentStoreDescriptions = [priv, shared]
+            var failed = false
+            c.loadPersistentStores { _, error in if error != nil { failed = true } }
+            if !failed {
+                container = c
+                mode = .iCloud
+                cloudKitContainerID = validID
+                privateStore = c.persistentStoreCoordinator.persistentStore(for: priv.url!)
+                sharedStore = c.persistentStoreCoordinator.persistentStore(for: shared.url!)
+                Persistence.configure(c.viewContext)
+                return
+            }
         }
-        let local = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
-        do {
-            return (try ModelContainer(for: schema, configurations: local), .localOnly)
-        } catch {
-            let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-            return (try! ModelContainer(for: schema, configurations: config), .inMemory)
+
+        let c = NSPersistentContainer(name: "Bingo", managedObjectModel: CoreDataModel.model)
+        let local = Persistence.description(dir.appendingPathComponent("private.sqlite"))
+        c.persistentStoreDescriptions = [local]
+        var failed = false
+        c.loadPersistentStores { _, error in if error != nil { failed = true } }
+        if failed {
+            let d = NSPersistentStoreDescription()
+            d.type = NSInMemoryStoreType
+            c.persistentStoreDescriptions = [d]
+            c.loadPersistentStores { _, _ in }
+            mode = .inMemory
+        } else {
+            mode = .localOnly
         }
+        container = c
+        cloudKitContainerID = nil
+        privateStore = c.persistentStoreCoordinator.persistentStores.first
+        Persistence.configure(c.viewContext)
+    }
+
+    private static func storeDirectory() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("Bingo", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private static func description(_ url: URL) -> NSPersistentStoreDescription {
+        let d = NSPersistentStoreDescription(url: url)
+        d.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)
+        d.setOption(true as NSNumber, forKey: NSPersistentStoreRemoteChangeNotificationPostOptionKey)
+        d.setOption(FileProtectionType.completeUntilFirstUserAuthentication as NSObject, forKey: NSPersistentStoreFileProtectionKey)
+        return d
+    }
+
+    private static func configure(_ context: NSManagedObjectContext) {
+        context.automaticallyMergesChangesFromParent = true
+        context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+    }
+
+    // MARK: Stores
+
+    func store(of object: NSManagedObject) -> NSPersistentStore? {
+        object.objectID.persistentStore ?? privateStore
+    }
+
+    func isInSharedStore(_ object: NSManagedObject) -> Bool {
+        guard let sharedStore else { return false }
+        return object.objectID.persistentStore == sharedStore
+    }
+
+    // MARK: Sharing
+
+    func existingShare(for family: Family) -> CKShare? {
+        guard let cloudKit, !family.objectID.isTemporaryID else { return nil }
+        return (try? cloudKit.fetchShares(matching: [family.objectID]))?[family.objectID]
+    }
+
+    func share(_ family: Family) async throws -> (CKShare, CKContainer) {
+        guard let cloudKit else { throw CocoaError(.featureUnsupported) }
+        if let existing = existingShare(for: family), let id = cloudKitContainerID {
+            return (existing, CKContainer(identifier: id))
+        }
+        let (_, share, ckContainer) = try await cloudKit.share([family], to: nil)
+        share[CKShare.SystemFieldKey.title] = family.displayName as CKRecordValue
+        share.publicPermission = .none
+        return (share, ckContainer)
+    }
+
+    func accept(_ metadata: CKShare.Metadata) {
+        guard let cloudKit, let sharedStore else { return }
+        cloudKit.acceptShareInvitations(from: [metadata], into: sharedStore) { _, _ in }
+    }
+
+    func persistUpdated(_ share: CKShare, for family: Family) {
+        guard let cloudKit, let target = store(of: family) else { return }
+        cloudKit.persistUpdatedShare(share, in: target) { _, _ in }
+    }
+
+    /// Called when sharing stops. A participant who leaves drops the family's
+    /// local copy; the owner keeps everything as private data.
+    func stoppedSharing(_ share: CKShare, for family: Family) {
+        guard let cloudKit, let sharedStore, isInSharedStore(family) else { return }
+        cloudKit.purgeObjectsAndRecordsInZone(with: share.recordID.zoneID, in: sharedStore) { _, _ in }
     }
 }

@@ -1,11 +1,19 @@
-import SwiftData
+import CoreData
 import SwiftUI
 
 struct ArchiveView: View {
-    @Query(sort: \Board.year, order: .reverse) private var boards: [Board]
+    @EnvironmentObject private var identity: Identity
+    @FetchRequest(fetchRequest: ArchiveView.request) private var boards: FetchedResults<Board>
+
+    static var request: NSFetchRequest<Board> {
+        let r = NSFetchRequest<Board>(entityName: "Board")
+        r.predicate = NSPredicate(format: "archivedAt != nil")
+        r.sortDescriptors = [NSSortDescriptor(key: "year", ascending: false), NSSortDescriptor(key: "createdAt", ascending: false)]
+        return r
+    }
 
     var body: some View {
-        let archived = boards.filter(\.isArchived)
+        let archived = boards.filter { identity.isMine($0) }
         NavigationStack {
             Group {
                 if archived.isEmpty {
@@ -15,7 +23,7 @@ struct ArchiveView: View {
                         description: Text("When you start a new card, the old one lands here.")
                     )
                 } else {
-                    List(archived) { board in
+                    List(archived, id: \.objectID) { board in
                         NavigationLink {
                             CardView(board: board, editable: false)
                         } label: {
@@ -30,7 +38,7 @@ struct ArchiveView: View {
 }
 
 private struct ArchiveRow: View {
-    let board: Board
+    @ObservedObject var board: Board
 
     var body: some View {
         let stats = Stats.card(board.snapshot)
