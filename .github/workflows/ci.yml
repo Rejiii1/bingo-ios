@@ -22,6 +22,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          # Scan the branch itself, not GitHub's temporary PR merge commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Scan for personal data
         env:
