@@ -43,7 +43,7 @@ final class Board: NSManagedObject {
     static func squares<S: Sequence>(from goals: S) -> [Goal?] where S.Element == Goal {
         var out = [Goal?](repeating: nil, count: BingoRules.squareCount)
         for g in goals where (0..<BingoRules.squareCount).contains(g.squareIndex) {
-            if let existing = out[g.squareIndex], existing.updated >= g.updated { continue }
+            if let existing = out[g.squareIndex], existing.lastChanged >= g.lastChanged { continue }
             out[g.squareIndex] = g
         }
         return out
@@ -72,7 +72,7 @@ final class Goal: NSManagedObject {
     @NSManaged var reactions: Set<Reaction>?
 
     var squareIndex: Int { Int(square) }
-    var updated: Date { updatedAt ?? .distantPast }
+    var lastChanged: Date { updatedAt ?? .distantPast }
 
     var titleText: String {
         get { title ?? "" }
