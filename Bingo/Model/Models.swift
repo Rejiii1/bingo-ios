@@ -227,3 +227,7 @@ enum CoreDataModel {
         return model
     }()
 }
+
+extension LogEntry: Identifiable {
+    public var id: NSManagedObjectID { objectID }
+}
