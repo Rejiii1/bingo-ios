@@ -5,13 +5,17 @@ struct CardTab: View {
     @Query(sort: \Board.createdAt, order: .reverse) private var boards: [Board]
 
     var body: some View {
+        let current = BoardStore.current(in: boards)
         NavigationStack {
-            if let board = BoardStore.current(in: boards) {
+            if let board = current {
                 CardView(board: board, editable: true)
                     .id(board.id)
             } else {
                 StartCardView()
             }
+        }
+        .onChange(of: current.map(WidgetSnapshot.init(board:)), initial: true) { _, snap in
+            WidgetSync.update(snap)
         }
     }
 }

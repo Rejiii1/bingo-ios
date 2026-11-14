@@ -44,3 +44,5 @@ bingo-data.json
 .DS_Store
 Thumbs.db
 build.log
+BingoWidgets/Info.plist
+BingoWidgets/BingoWidgets.entitlements

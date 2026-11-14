@@ -9,6 +9,9 @@ Everything that builds and signs runs on GitHub's macOS runners, so no Mac is re
    **iCloud** capability (CloudKit) and **Push Notifications** enabled.
 2. **iCloud container.** Identifiers → iCloud Containers → **+** → `iCloud.<prefix>.goalbingo`,
    then assign it to the App ID's iCloud capability.
+   Also register the App Group `group.<prefix>.goalbingo`, enable **App Groups** on the App ID and
+   on a second explicit App ID `<prefix>.goalbingo.widgets` (the widget extension), and assign the
+   group to both. (Automatic signing in the release workflow may create these itself.)
 3. **App Store Connect app.** New App → iOS → name "Goal Bingo" (or the store name you choose),
    bundle ID from step 1.
 4. **API key.** App Store Connect → Users and Access → Integrations → Team Keys → **+**, access

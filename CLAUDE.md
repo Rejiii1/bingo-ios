@@ -32,6 +32,9 @@ Commit with a GitHub noreply email.
 - Bingo lines are rows, columns and both diagonals of a 4×4 card; empty squares never count.
 - Everything from a file goes through `BackupFile.sanitized()` / `LegacyImport` and photos
   through `ImageTools.encode` (re-encode, strip metadata, cap size). New fields need the same.
+- Widgets never touch SwiftData. The app writes `WidgetSnapshot` to the App Group from
+  `CardTab`; the extension compiles only `Logic/Enums`, `BingoRules`, `Stats`, `WidgetSnapshot` and
+  `Views/Theme`, `SquareView`, `MiniGrid`. Keep those files free of SwiftData and app-only code.
 - Bump `BackupFile.currentVersion` for incompatible backup format changes.
 - No third-party dependencies, no network calls besides CloudKit, no analytics. If that changes,
   update `PrivacyInfo.xcprivacy` and the App Privacy answers.
