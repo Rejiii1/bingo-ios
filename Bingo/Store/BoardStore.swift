@@ -266,7 +266,7 @@ enum BoardStore {
                 goals: b.squares.compactMap { $0 }.filter { !$0.isEmpty }.map { g in
                     BackupFile.GoalDTO(
                         id: g.uuid ?? UUID(), square: g.squareIndex, title: g.titleText, notes: g.notesText,
-                        category: g.category.rawValue, status: g.status.rawValue, updatedAt: g.updated,
+                        category: g.category.rawValue, status: g.status.rawValue, updatedAt: g.lastChanged,
                         completedAt: g.completedAt,
                         entries: g.sortedEntries.map {
                             BackupFile.EntryDTO(id: $0.uuid ?? UUID(), note: $0.noteText, timestamp: $0.time, photo: $0.photo)
