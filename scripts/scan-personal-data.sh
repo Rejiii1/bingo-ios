@@ -46,7 +46,9 @@ if [ -s "$terms" ]; then
   out=$(git grep --cached -nIiF -f "$terms" -- . 2>/dev/null || true)
   [ -n "$out" ] && report "Private term" "$out"
   if git rev-parse --verify -q HEAD >/dev/null; then
-    log=$(git log --all --format='%H %an | %cn%n%B')
+    # Commits whose author/committer names were reviewed and accepted (messages are still scanned).
+    allowed=$(grep -Eo '^[0-9a-f]{40}' scripts/scan-allowed-commits 2>/dev/null | paste -sd'|' -)
+    log=$(git log --all --format='%H %an | %cn%n%B' | { if [ -n "$allowed" ]; then grep -Ev "^($allowed) "; else cat; fi; })
     out=$(echo "$log" | lc | grep -F -f "$terms"); rc=$?
     [ "$rc" -gt 1 ] && { echo "✗ grep failed (exit $rc) while scanning history"; exit 2; }
     [ -n "$out" ] && report "Private term in commit history" "$out"
