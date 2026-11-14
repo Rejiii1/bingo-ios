@@ -35,7 +35,7 @@ check "Secret assignment" '(password|passwd|secret|api_?key|token)[[:space:]]*[:
 
 emails=$(git grep --cached -nIoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' -- . "$self" 2>/dev/null \
   | grep -viE '@(example\.(com|org|net)|users\.noreply\.github\.com)$' || true)
-[ -n "$emails" ] && report "Email address" "$emails"
+[ -n "$emails" ] && report "Email address (redacted)" "$(echo "$emails" | sed -E 's/:(.)[^:]*@[^@]*$/:\1***@***/')"
 
 terms=$(mktemp)
 trap 'rm -f "$terms"' EXIT
@@ -47,8 +47,7 @@ if [ -s "$terms" ]; then
   [ -n "$out" ] && report "Private term" "$out"
   if git rev-parse --verify -q HEAD >/dev/null; then
     log=$(git log --all --format='%H %an | %cn%n%B')
-    out=$(printf '%s
-' "$log" | lc | grep -F -f "$terms"); rc=$?
+    out=$(echo "$log" | lc | grep -F -f "$terms"); rc=$?
     [ "$rc" -gt 1 ] && { echo "✗ grep failed (exit $rc) while scanning history"; exit 2; }
     [ -n "$out" ] && report "Private term in commit history" "$out"
   fi
@@ -56,7 +55,7 @@ fi
 
 if git rev-parse --verify -q HEAD >/dev/null; then
   out=$(git log --all --format='%ae%n%ce' | sort -u | grep -viE '@(users\.noreply\.github\.com|example\.com)$|^noreply@github\.com$' || true)
-  [ -n "$out" ] && report "Commit author/committer email that isn't a noreply address" "$out"
+  [ -n "$out" ] && report "Commit author/committer email that isn't a noreply address (redacted)" "$(echo "$out" | sed -E 's/^(.).*@.*$/***@***/')"
 fi
 
 if [ "$found" -ne 0 ]; then
