@@ -15,16 +15,56 @@ struct FamilyTab: View {
         return r
     }
 
+    @State private var confirmDelete: Family?
+
     var body: some View {
         NavigationStack {
             Group {
-                if let family = families.first {
+                if families.count > 1 {
+                    List {
+                        Section {
+                            ForEach(families, id: \.objectID) { family in
+                                NavigationLink {
+                                    FamilyView(family: family)
+                                        .navigationTitle(family.displayName)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(family.displayName).font(.headline)
+                                        Text(persistence.isInSharedStore(family) ? "Shared with you" : "You created this")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .swipeActions {
+                                    if !persistence.isInSharedStore(family) {
+                                        Button("Delete", role: .destructive) { confirmDelete = family }
+                                    }
+                                }
+                            }
+                        } footer: {
+                            Text("Swipe left on a family you created to delete it.")
+                        }
+                    }
+                } else if let family = families.first {
                     FamilyView(family: family)
                 } else {
                     NoFamilyView(current: BoardStore.current(in: Array(boards), owner: identity.owner))
                 }
             }
-            .navigationTitle(families.first?.displayName ?? "Family")
+            .navigationTitle(families.count == 1 ? families[0].displayName : "Family")
+            .confirmationDialog("Delete this family?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
+                Button("Delete family", role: .destructive) {
+                    if let family = confirmDelete {
+                        for board in family.allBoards where identity.isMine(board) {
+                            BoardStore.leave(board, in: persistence)
+                        }
+                        BoardStore.delete(family, in: persistence.context)
+                    }
+                    confirmDelete = nil
+                }
+            } message: {
+                Text("Your own card is kept as a solo card. Anyone you invited loses access, and their cards in it are removed.")
+            }
         }
     }
 }
