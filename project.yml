@@ -42,7 +42,7 @@ targets:
       path: Bingo/Info.plist
       properties:
         CFBundleDevelopmentRegion: en
-        CFBundleDisplayName: Goal Bingo
+        CFBundleDisplayName: Bucket Bingo
         CFBundleExecutable: $(EXECUTABLE_NAME)
         CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
         CFBundleInfoDictionaryVersion: "6.0"
@@ -103,7 +103,7 @@ targets:
       path: BingoWidgets/Info.plist
       properties:
         CFBundleDevelopmentRegion: en
-        CFBundleDisplayName: Goal Bingo
+        CFBundleDisplayName: Bucket Bingo
         CFBundleExecutable: $(EXECUTABLE_NAME)
         CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
         CFBundleInfoDictionaryVersion: "6.0"

@@ -12,7 +12,7 @@ Everything that builds and signs runs on GitHub's macOS runners, so no Mac is re
    Also register the App Group `group.<prefix>.goalbingo`, enable **App Groups** on the App ID and
    on a second explicit App ID `<prefix>.goalbingo.widgets` (the widget extension), and assign the
    group to both. (Automatic signing in the release workflow may create these itself.)
-3. **App Store Connect app.** New App → iOS → name "Goal Bingo" (or the store name you choose),
+3. **App Store Connect app.** New App → iOS → name "Bucket List Bingo",
    bundle ID from step 1.
 4. **API key.** App Store Connect → Users and Access → Integrations → Team Keys → **+**, access
    Admin. Download the `.p8` once and note the Key ID and Issuer ID.

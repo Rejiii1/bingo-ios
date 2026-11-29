@@ -1,4 +1,4 @@
-# Goal Bingo (iOS)
+# Bucket List Bingo (iOS)
 
 A yearly 4×4 bingo card of personal goals. Mark goals in progress or done, log progress with
 photos, get a bingo for four in a row and a blackout for all sixteen, then share the card as an

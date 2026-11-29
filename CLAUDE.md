@@ -1,4 +1,4 @@
-# Goal Bingo (iOS) — Project Guide for Claude
+# Bucket List Bingo (iOS) — Project Guide for Claude
 
 Native SwiftUI iPhone app: a yearly 4×4 bingo card of goals. Ported from a self-hosted web app,
 but with **no server**: Core Data on device, mirrored to iCloud by `NSPersistentCloudKitContainer`
