@@ -129,6 +129,8 @@ struct FamilyView: View {
     @State private var inviting = false
     @State private var inviteError: String?
     @State private var preparing = false
+    @State private var renaming = false
+    @State private var newName = ""
 
     init(family: Family) {
         self.family = family
@@ -163,6 +165,27 @@ struct FamilyView: View {
             }
 
             Section {
+                NavigationLink {
+                    CategoryEditorView(family: family)
+                } label: {
+                    LabeledContent {
+                        let total = CategoryRules.totalMinimum(family.categoryInfos)
+                        Text(total > 0 ? "\(family.categoryInfos.count) · \(total) required" : "\(family.categoryInfos.count)")
+                    } label: {
+                        Label("Categories & minimums", systemImage: "square.grid.2x2")
+                    }
+                }
+                Button {
+                    newName = family.name ?? ""
+                    renaming = true
+                } label: {
+                    Label("Rename family", systemImage: "pencil")
+                }
+            } header: {
+                Text("Family settings")
+            }
+
+            Section {
                 if persistence.canShare, let id = persistence.cloudKitContainerID {
                     if !persistence.isInSharedStore(family) {
                         ShareLink(
@@ -190,6 +213,11 @@ struct FamilyView: View {
             } footer: {
                 Text("Invites go through Messages or Mail. Everyone needs an Apple Account with iCloud. Cards and photos are stored in the family creator's iCloud.")
             }
+        }
+        .alert("Rename family", isPresented: $renaming) {
+            TextField("Family name", text: $newName)
+            Button("Save") { BoardStore.rename(family, to: newName, in: persistence.context) }
+            Button("Cancel", role: .cancel) {}
         }
         .alert("Couldn't prepare the invite", isPresented: Binding(get: { inviteError != nil }, set: { if !$0 { inviteError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -258,8 +286,14 @@ private struct MemberRow: View {
         let snap = board.snapshot
         let stats = Stats.card(snap)
         HStack(spacing: 14) {
-            MiniGrid(squares: snap)
-                .frame(width: 44, height: 44)
+            AvatarView(name: board.ownerDisplayName, photo: board.avatar, colorHex: board.avatarColor, size: 44)
+                .overlay(alignment: .bottomTrailing) {
+                    MiniGrid(squares: snap)
+                        .frame(width: 18, height: 18)
+                        .padding(2)
+                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 4))
+                        .offset(x: 4, y: 4)
+                }
             VStack(alignment: .leading, spacing: 2) {
                 Text(isMine ? "You" : board.ownerDisplayName).font(.headline)
                 Text("\(stats.completed) of \(stats.total) done · \(stats.lines) \(stats.lines == 1 ? "bingo" : "bingos")")

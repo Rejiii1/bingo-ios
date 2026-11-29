@@ -20,6 +20,8 @@ enum Theme {
         }
     }
 
+    static func color(for category: CategoryInfo) -> Color { Color(hexString: category.colorHex) }
+
     static func color(for category: GoalCategory) -> Color {
         switch category {
         case .adventure: Color(hex: 0x0EA5E9)
@@ -45,6 +47,12 @@ enum Theme {
 }
 
 extension Color {
+    /// "#RRGGBB"; anything unreadable becomes gray.
+    init(hexString: String) {
+        let digits = hexString.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        self.init(hex: UInt32(digits, radix: 16) ?? 0x6B7280)
+    }
+
     init(hex: UInt32) {
         self.init(
             red: Double((hex >> 16) & 0xFF) / 255,

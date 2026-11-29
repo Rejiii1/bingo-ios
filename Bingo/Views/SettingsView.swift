@@ -1,4 +1,5 @@
 import CoreData
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -10,25 +11,62 @@ struct SettingsView: View {
     @State private var exportDoc: BackupDocument?
     @State private var exporting = false
     @State private var importing = false
-    @State private var importKind = ImportKind.backup
-    @State private var legacyMembers: [LegacyImport.Member] = []
-    @State private var choosingLegacy = false
     @State private var message: String?
     @State private var confirmDeleteAll = false
-
-    enum ImportKind { case backup, legacy }
+    @State private var avatarPick: PhotosPickerItem?
+    @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
+    @ObservedObject private var notifications = FamilyNotifications.shared
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Your name", text: $nameText)
-                        .textContentType(.givenName)
-                        .onSubmit(saveName)
+                    HStack(spacing: 14) {
+                        AvatarView(name: nameText.isEmpty ? "Me" : nameText, photo: identity.avatar,
+                                   colorHex: identity.avatarColor, size: 56)
+                        TextField("Your name", text: $nameText)
+                            .textContentType(.givenName)
+                            .onSubmit(saveName)
+                    }
+                    PhotosPicker(selection: $avatarPick, matching: .images) {
+                        Label(identity.avatar == nil ? "Add a profile photo" : "Change profile photo", systemImage: "camera")
+                    }
+                    if identity.avatar != nil {
+                        Button("Remove photo", role: .destructive) { setAvatar(nil) }
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(CategoryInfo.palette, id: \.self) { hex in
+                                Circle()
+                                    .fill(Color(hexString: hex))
+                                    .frame(width: 30, height: 30)
+                                    .overlay(Circle().stroke(Color.primary, lineWidth: identity.avatarColor == hex ? 3 : 0))
+                                    .onTapGesture { setColor(identity.avatarColor == hex ? "" : hex) }
+                                    .accessibilityLabel("Color \(hex)")
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
                 } header: {
                     Text("You")
                 } footer: {
-                    Text("Shown to your family next to your card and reactions.")
+                    Text("Your name, photo and color show to your family next to your card and reactions. The color is used when there's no photo.")
+                }
+
+                Section {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(Appearance.allCases) { a in Text(a.label).tag(a.rawValue) }
+                    }
+                    Toggle("Notify me when family finishes a goal", isOn: Binding(
+                        get: { notifications.enabled },
+                        set: { on in Task { await notifications.setEnabled(on) } }
+                    ))
+                } header: {
+                    Text("App")
+                } footer: {
+                    if notifications.denied {
+                        Text("Notifications are turned off for this app in the Settings app.")
+                    }
                 }
 
                 Section {
@@ -60,22 +98,12 @@ struct SettingsView: View {
                         }
                     } label: { Label("Export backup", systemImage: "square.and.arrow.up") }
                     Button {
-                        importKind = .backup
                         importing = true
                     } label: { Label("Import backup", systemImage: "square.and.arrow.down") }
                 } header: {
                     Text("Backup")
                 } footer: {
                     Text("A backup is one file with all your cards and photos. Importing never overwrites cards you already have.")
-                }
-
-                Section {
-                    Button {
-                        importKind = .legacy
-                        importing = true
-                    } label: { Label("Import from the web version", systemImage: "globe") }
-                } footer: {
-                    Text("Choose the JSON export from the web version of Bucket List Bingo. Goals, statuses and notes come across; photos stay on the web version.")
                 }
 
                 Section {
@@ -95,26 +123,27 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .onAppear { nameText = identity.displayName }
             .onDisappear(perform: saveName)
+            .onChange(of: avatarPick) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self), let small = ImageTools.avatar(data) {
+                        setAvatar(small)
+                    } else {
+                        message = "Couldn't use that photo."
+                    }
+                    avatarPick = nil
+                }
+            }
             .fileExporter(
                 isPresented: $exporting,
                 document: exportDoc,
                 contentType: .json,
-                defaultFilename: "goal-bingo-backup-\(Date().formatted(.iso8601.year().month().day()))"
+                defaultFilename: "bucket-list-bingo-backup-\(Date().formatted(.iso8601.year().month().day()))"
             ) { result in
                 if case .failure = result { message = "Couldn't save the backup." }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
                 handleImport(result)
-            }
-            .confirmationDialog("Which card is yours?", isPresented: $choosingLegacy, titleVisibility: .visible) {
-                ForEach(legacyMembers) { m in
-                    Button("\(m.name) (\(m.board.goals.count) goals)") {
-                        let added = BoardStore.importBoards([m.board], owner: identity.owner, in: persistence)
-                        message = added > 0 ? "Imported \(m.name)'s card." : "That card is already here."
-                    }
-                }
-            } message: {
-                Text("The web version holds a card for each person. Pick the one to bring to this iPhone.")
             }
             .confirmationDialog("Delete all your cards?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
                 Button("Delete everything", role: .destructive) {
@@ -137,6 +166,16 @@ struct SettingsView: View {
         BoardStore.rename(identity.owner, in: persistence.context)
     }
 
+    private func setAvatar(_ data: Data?) {
+        identity.avatar = data
+        BoardStore.updateProfile(identity.owner, in: persistence.context)
+    }
+
+    private func setColor(_ hex: String) {
+        identity.avatarColor = hex
+        BoardStore.updateProfile(identity.owner, in: persistence.context)
+    }
+
     private func handleImport(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else { return }
         let scoped = url.startAccessingSecurityScopedResource()
@@ -145,23 +184,12 @@ struct SettingsView: View {
             message = "Couldn't read that file."
             return
         }
-        switch importKind {
-        case .backup:
-            do {
-                let file = try BackupFile.decode(data)
-                let added = BoardStore.importBoards(file.boards, owner: identity.owner, in: persistence)
-                message = added == 0 ? "Those cards are already here." : "Imported \(added) card\(added == 1 ? "" : "s")."
-            } catch {
-                message = (error as? LocalizedError)?.errorDescription ?? "Couldn't import that file."
-            }
-        case .legacy:
-            do {
-                let year = Calendar.current.component(.year, from: Date())
-                legacyMembers = try LegacyImport.members(from: data, year: year)
-                choosingLegacy = true
-            } catch {
-                message = (error as? LocalizedError)?.errorDescription ?? "Couldn't import that file."
-            }
+        do {
+            let file = try BackupFile.decode(data)
+            let added = BoardStore.importBoards(file.boards, owner: identity.owner, in: persistence)
+            message = added == 0 ? "Those cards are already here." : "Imported \(added) card\(added == 1 ? "" : "s")."
+        } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "Couldn't import that file."
         }
     }
 

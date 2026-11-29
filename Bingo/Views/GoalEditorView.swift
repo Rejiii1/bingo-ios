@@ -14,7 +14,8 @@ struct GoalEditorView: View {
         NavigationStack {
             Group {
                 if let goal {
-                    GoalForm(goal: goal, editable: editable, showsReactions: board.family != nil)
+                    GoalForm(goal: goal, editable: editable, inFamily: board.family != nil,
+                             categories: board.categoryInfos, snapshot: board.snapshot, ownerName: board.ownerDisplayName)
                 } else {
                     ContentUnavailableView("Empty square", systemImage: "square.dashed")
                 }
@@ -38,17 +39,27 @@ struct GoalEditorView: View {
     }
 }
 
+private struct PhotoSet: Identifiable {
+    let id = UUID()
+    let photos: [Data]
+}
+
 private struct GoalForm: View {
     @Environment(\.persistence) private var persistence
     @EnvironmentObject private var identity: Identity
     @ObservedObject var goal: Goal
     let editable: Bool
-    let showsReactions: Bool
+    let inFamily: Bool
+    let categories: [CategoryInfo]
+    let snapshot: [SquareState]
+    let ownerName: String
 
     @State private var showIdeas = false
     @State private var addingEntry = false
-    @State private var viewing: LogEntry?
+    @State private var viewing: PhotoSet?
     @State private var confirmClear = false
+
+    private var current: CategoryInfo { CategoryInfo.resolve(goal.categoryRaw, in: categories) }
 
     var body: some View {
         Form {
@@ -60,9 +71,9 @@ private struct GoalForm: View {
                 if editable {
                     Button { showIdeas = true } label: { Label("Browse ideas", systemImage: "lightbulb") }
                 }
-                Picker("Category", selection: $goal.category) {
-                    ForEach(GoalCategory.allCases) { c in
-                        Label(c.label, systemImage: c.symbol).tag(c)
+                Picker("Category", selection: $goal.categoryID) {
+                    ForEach(pickerCategories) { c in
+                        Label(categoryLabel(c), systemImage: c.symbol).tag(c.id)
                     }
                 }
                 .disabled(!editable)
@@ -77,11 +88,16 @@ private struct GoalForm: View {
                 if let done = goal.completedAt {
                     LabeledContent("Finished", value: done.formatted(date: .abbreviated, time: .omitted))
                 }
+                if goal.status == .completed && !goal.isEmpty {
+                    ShareLink(item: shareText(note: nil)) {
+                        Label("Share this win", systemImage: "square.and.arrow.up")
+                    }
+                }
             }
 
-            if showsReactions && !goal.isEmpty {
+            if inFamily && !goal.isEmpty {
                 Section("Reactions") {
-                    ReactionBar(goal: goal)
+                    ReactionBar(goal: goal, entry: nil)
                 }
             }
 
@@ -93,19 +109,28 @@ private struct GoalForm: View {
 
             Section {
                 if editable && !goal.isEmpty {
-                    Button { addingEntry = true } label: { Label("Add progress or a photo", systemImage: "plus.circle") }
+                    Button { addingEntry = true } label: { Label("Add progress or photos", systemImage: "plus.circle") }
                 }
                 ForEach(goal.sortedEntries, id: \.objectID) { entry in
-                    EntryRow(entry: entry)
-                        .contentShape(Rectangle())
-                        .onTapGesture { if entry.photo != nil { viewing = entry } }
-                        .swipeActions {
-                            if editable {
-                                Button(role: .destructive) {
-                                    BoardStore.delete(entry, in: persistence.context)
-                                } label: { Label("Delete", systemImage: "trash") }
+                    VStack(alignment: .leading, spacing: 8) {
+                        EntryRow(entry: entry) { photos in viewing = PhotoSet(photos: photos) }
+                        HStack {
+                            if inFamily { ReactionBar(goal: goal, entry: entry, compact: true) }
+                            Spacer()
+                            ShareLink(item: shareText(note: entry.noteText)) {
+                                Image(systemName: "square.and.arrow.up")
                             }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Share this update")
                         }
+                    }
+                    .swipeActions {
+                        if editable {
+                            Button(role: .destructive) {
+                                BoardStore.delete(entry, in: persistence.context)
+                            } label: { Label("Delete", systemImage: "trash") }
+                        }
+                    }
                 }
             } header: {
                 Text("Progress")
@@ -130,11 +155,12 @@ private struct GoalForm: View {
         .sheet(isPresented: $showIdeas) {
             IdeasView { idea in
                 goal.titleText = idea.title
-                goal.category = idea.category
+                let builtIn = CategoryInfo.builtIn(idea.category)
+                goal.categoryID = categories.contains { $0.id == builtIn.id } ? builtIn.id : (categories.first?.id ?? builtIn.id)
             }
         }
         .sheet(isPresented: $addingEntry) { AddEntryView(goal: goal) }
-        .sheet(item: $viewing) { entry in PhotoView(entry: entry) }
+        .sheet(item: $viewing) { set in PhotoPager(photos: set.photos) }
         .confirmationDialog("Clear this square?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear goal, notes and photos", role: .destructive) {
                 for e in goal.entries ?? [] { persistence.context.delete(e) }
@@ -142,10 +168,31 @@ private struct GoalForm: View {
                 goal.titleText = ""
                 goal.notesText = ""
                 goal.status = .notStarted
-                goal.category = .other
+                goal.categoryID = GoalCategory.other.rawValue
                 BoardStore.save(persistence.context)
             }
         }
+    }
+
+    /// The family's categories, plus whatever this goal already uses if it's
+    /// no longer in the list, so the picker always has a matching tag.
+    private var pickerCategories: [CategoryInfo] {
+        categories.contains { $0.id == current.id } ? categories : categories + [current]
+    }
+
+    private func categoryLabel(_ c: CategoryInfo) -> String {
+        guard c.minimum > 0, editable else { return c.name }
+        let have = snapshot.filter { $0.hasGoal && $0.category.id == c.id }.count
+        return have >= c.minimum ? c.name : "\(c.name) (needs \(c.minimum - have) more)"
+    }
+
+    private func shareText(note: String?) -> String {
+        let who = editable ? "I" : ownerName
+        var text = goal.status == .completed && note == nil
+            ? "🎉 \(who) finished \"\(goal.titleText)\" on Bucket List Bingo!"
+            : "🎯 Progress on \"\(goal.titleText)\""
+        if let note, !note.isEmpty { text += "\n\n\"\(note)\"" }
+        return text + "\n\n— Bucket List Bingo"
     }
 }
 
@@ -153,82 +200,138 @@ struct ReactionBar: View {
     @Environment(\.persistence) private var persistence
     @EnvironmentObject private var identity: Identity
     @ObservedObject var goal: Goal
+    let entry: LogEntry?
+    var compact = false
+    @State private var customEmoji = ""
+    @State private var askingCustom = false
 
     var body: some View {
-        let reactions = goal.allReactions
+        let reactions = entry?.allReactions ?? goal.allReactions.filter { $0.entry == nil }
+        let used = Array(Set(reactions.compactMap(\.emoji))).sorted()
+        let extra = used.filter { !BoardStore.reactionEmoji.contains($0) }
+        let shown = compact ? used : BoardStore.reactionEmoji + extra
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                ForEach(BoardStore.reactionEmoji, id: \.self) { emoji in
-                    let count = reactions.filter { $0.emoji == emoji }.count
-                    let mine = reactions.contains { $0.emoji == emoji && $0.memberID == identity.userID }
-                    Button {
-                        BoardStore.toggleReaction(emoji, on: goal, by: identity.owner, in: persistence)
-                    } label: {
-                        HStack(spacing: 3) {
-                            Text(emoji)
-                            if count > 0 { Text("\(count)").font(.caption.monospacedDigit()) }
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(mine ? Theme.purple.opacity(0.2) : Color(.tertiarySystemFill), in: Capsule())
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(shown, id: \.self) { emoji in
+                        chip(emoji, reactions: reactions)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(emoji) \(count)\(mine ? ", including you" : "")")
+                    Menu {
+                        ForEach(BoardStore.reactionEmoji, id: \.self) { e in
+                            Button(e) { toggle(e) }
+                        }
+                        Button("Other emoji…") { askingCustom = true }
+                    } label: {
+                        Image(systemName: "face.smiling")
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Color(.tertiarySystemFill), in: Capsule())
+                    }
+                    .accessibilityLabel("Add a reaction")
                 }
             }
-            let names = Array(Set(reactions.compactMap(\.memberName))).sorted()
-            if !names.isEmpty {
-                Text(names.joined(separator: ", "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if !compact {
+                let names = Array(Set(reactions.compactMap(\.memberName))).sorted()
+                if !names.isEmpty {
+                    Text(names.joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
+        .alert("React with any emoji", isPresented: $askingCustom) {
+            TextField("😀", text: $customEmoji)
+            Button("Add") {
+                toggle(customEmoji.trimmingCharacters(in: .whitespaces))
+                customEmoji = ""
+            }
+            Button("Cancel", role: .cancel) { customEmoji = "" }
+        }
+    }
+
+    private func chip(_ emoji: String, reactions: [Reaction]) -> some View {
+        let count = reactions.filter { $0.emoji == emoji }.count
+        let mine = reactions.contains { $0.emoji == emoji && $0.memberID == identity.userID }
+        return Button { toggle(emoji) } label: {
+            HStack(spacing: 3) {
+                Text(emoji)
+                if count > 0 { Text("\(count)").font(.caption.monospacedDigit()) }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(mine ? Theme.purple.opacity(0.2) : Color(.tertiarySystemFill), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(emoji) \(count)\(mine ? ", including you" : "")")
+    }
+
+    private func toggle(_ emoji: String) {
+        BoardStore.toggleReaction(emoji, on: goal, entry: entry, by: identity.owner, in: persistence)
     }
 }
 
 private struct EntryRow: View {
     @ObservedObject var entry: LogEntry
+    let onOpen: ([Data]) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            if let data = entry.thumbnail, let ui = UIImage(data: data) {
-                Image(uiImage: ui)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        let photos = entry.allPhotos
+        VStack(alignment: .leading, spacing: 6) {
+            if !entry.noteText.isEmpty { Text(entry.noteText) }
+            if !photos.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(photos, id: \.id) { p in
+                            if let data = p.thumbnail, let ui = UIImage(data: data) {
+                                Button {
+                                    onOpen(photos.compactMap { $0.photo ?? $0.thumbnail })
+                                } label: {
+                                    Image(uiImage: ui)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 64, height: 64)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                if !entry.noteText.isEmpty { Text(entry.noteText) }
-                Text(entry.time.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(entry.time.formatted(date: .abbreviated, time: .shortened))
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
     }
 }
 
-private struct PhotoView: View {
+/// Full-screen photos, swipe between them.
+struct PhotoPager: View {
     @Environment(\.dismiss) private var dismiss
-    let entry: LogEntry
+    let photos: [Data]
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let data = entry.photo, let ui = UIImage(data: data) {
-                    let image = Image(uiImage: ui)
-                    image.resizable().scaledToFit()
-                        .toolbar {
-                            ToolbarItem(placement: .primaryAction) {
-                                ShareLink(item: image, preview: SharePreview("Photo", image: image))
+            TabView {
+                ForEach(Array(photos.enumerated()), id: \.offset) { _, data in
+                    if let ui = UIImage(data: data) {
+                        let image = Image(uiImage: ui)
+                        image.resizable().scaledToFit()
+                            .overlay(alignment: .bottomTrailing) {
+                                ShareLink(item: image, preview: SharePreview("Photo", image: image)) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .padding(10)
+                                        .background(.ultraThinMaterial, in: Circle())
+                                }
+                                .padding()
                             }
-                        }
-                } else {
-                    ContentUnavailableView("Photo not downloaded yet", systemImage: "icloud.and.arrow.down")
+                    } else {
+                        ContentUnavailableView("Photo not downloaded yet", systemImage: "icloud.and.arrow.down")
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .tabViewStyle(.page(indexDisplayMode: photos.count > 1 ? .automatic : .never))
             .background(Color.black.ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
@@ -243,9 +346,9 @@ struct AddEntryView: View {
     let goal: Goal
 
     @State private var note = ""
-    @State private var pick: PhotosPickerItem?
-    @State private var photoData: Data?
-    @State private var loadingPhoto = false
+    @State private var picks: [PhotosPickerItem] = []
+    @State private var photos: [Data] = []
+    @State private var loadingPhotos = false
     @State private var finishes = false
 
     var body: some View {
@@ -256,18 +359,28 @@ struct AddEntryView: View {
                         .lineLimit(3...8)
                 }
                 Section {
-                    PhotosPicker(selection: $pick, matching: .images) {
-                        Label(photoData == nil ? "Add a photo" : "Change photo", systemImage: "photo")
+                    PhotosPicker(selection: $picks, maxSelectionCount: Limits.photosPerEntry, matching: .images) {
+                        Label(photos.isEmpty ? "Add photos" : "Change photos (\(photos.count))", systemImage: "photo.on.rectangle")
                     }
-                    if loadingPhoto {
+                    if loadingPhotos {
                         ProgressView()
-                    } else if let photoData, let ui = UIImage(data: photoData) {
-                        Image(uiImage: ui)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 240)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    } else if !photos.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(Array(photos.enumerated()), id: \.offset) { _, data in
+                                    if let ui = UIImage(data: data) {
+                                        Image(uiImage: ui)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 90, height: 90)
+                                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    }
+                                }
+                            }
+                        }
                     }
+                } footer: {
+                    Text("Up to \(Limits.photosPerEntry) photos.")
                 }
                 if goal.status != .completed {
                     Section {
@@ -281,21 +394,23 @@ struct AddEntryView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        BoardStore.addEntry(note: note, photo: photoData, to: goal, in: persistence)
+                        BoardStore.addEntry(note: note, photos: photos, to: goal, in: persistence)
                         if finishes { goal.status = .completed }
                         BoardStore.save(persistence.context)
                         dismiss()
                     }
-                    .disabled(loadingPhoto || (note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photoData == nil && !finishes))
+                    .disabled(loadingPhotos || (note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photos.isEmpty && !finishes))
                 }
             }
-            .onChange(of: pick) { _, item in
-                guard let item else { return }
-                loadingPhoto = true
+            .onChange(of: picks) { _, items in
+                loadingPhotos = true
                 Task {
-                    let data = try? await item.loadTransferable(type: Data.self)
-                    photoData = data
-                    loadingPhoto = false
+                    var loaded: [Data] = []
+                    for item in items {
+                        if let data = try? await item.loadTransferable(type: Data.self) { loaded.append(data) }
+                    }
+                    photos = loaded
+                    loadingPhotos = false
                 }
             }
         }

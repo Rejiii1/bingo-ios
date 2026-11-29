@@ -12,6 +12,10 @@ enum Limits {
     static let photoPixels = 1_600
     static let thumbPixels = 360
     static let years = 1990...2200
+    static let photosPerEntry = 6
+    static let avatarPixels = 256
+    static let categories = 16
+    static let categoryNameChars = 30
 }
 
 enum Clean {
@@ -23,5 +27,14 @@ enum Clean {
         }
         let out = String(String.UnicodeScalarView(filtered)).trimmingCharacters(in: .whitespacesAndNewlines)
         return String(out.prefix(max))
+    }
+}
+
+enum Emoji {
+    /// True for exactly one emoji (including flags, skin tones and ZWJ sequences).
+    static func isSingle(_ s: String) -> Bool {
+        guard s.count == 1, let c = s.first else { return false }
+        return c.unicodeScalars.contains { $0.properties.isEmojiPresentation }
+            || (c.unicodeScalars.count > 1 && c.unicodeScalars.contains { $0.properties.isEmoji })
     }
 }

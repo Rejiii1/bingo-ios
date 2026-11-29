@@ -78,6 +78,13 @@ struct BackupFile: Codable, Equatable {
         return file.sanitized()
     }
 
+    /// Built-in category ids pass through, as do family category ids (UUIDs);
+    /// anything else becomes "other".
+    static func cleanCategoryID(_ raw: String) -> String {
+        if GoalCategory(rawValue: raw) != nil || UUID(uuidString: raw) != nil { return raw }
+        return GoalCategory.other.rawValue
+    }
+
     func sanitized() -> BackupFile {
         var out = self
         out.boards = boards.prefix(Limits.boards).compactMap { b in
@@ -95,7 +102,7 @@ struct BackupFile: Codable, Equatable {
                         square: g.square,
                         title: title,
                         notes: Clean.text(g.notes, max: Limits.notesChars, multiline: true),
-                        category: (GoalCategory(rawValue: g.category) ?? .other).rawValue,
+                        category: BackupFile.cleanCategoryID(g.category),
                         status: status.rawValue,
                         updatedAt: g.updatedAt,
                         completedAt: status == .completed ? (g.completedAt ?? g.updatedAt) : nil,

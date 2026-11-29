@@ -90,6 +90,7 @@ targets:
     sources:
       - path: BingoWidgets
       - path: Bingo/Logic/Enums.swift
+      - path: Bingo/Logic/Limits.swift
       - path: Bingo/Logic/BingoRules.swift
       - path: Bingo/Logic/Stats.swift
       - path: Bingo/Logic/WidgetSnapshot.swift

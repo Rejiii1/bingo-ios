@@ -4,7 +4,7 @@ import Foundation
 struct SquareState: Equatable, Codable {
     var title: String = ""
     var status: GoalStatus = .notStarted
-    var category: GoalCategory = .other
+    var category: CategoryInfo = .fallback
 
     var hasGoal: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var isDone: Bool { hasGoal && status == .completed }

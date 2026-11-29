@@ -52,6 +52,8 @@ enum BoardStore {
         board.createdAt = Date()
         board.ownerID = owner.id
         board.ownerName = owner.name
+        board.avatar = owner.avatar
+        board.avatarColor = owner.color
         board.family = family
         let seed = squares ?? Array(repeating: SquareState(), count: BingoRules.squareCount)
         for (i, sq) in seed.prefix(BingoRules.squareCount).enumerated() {
@@ -59,7 +61,7 @@ enum BoardStore {
             g.uuid = UUID()
             g.square = Int64(i)
             g.title = sq.title
-            g.categoryRaw = sq.category.rawValue
+            g.categoryRaw = sq.category.id
             g.statusRaw = sq.status.rawValue
             g.completedAt = sq.status == .completed ? Date() : nil
             g.updatedAt = Date()
@@ -87,20 +89,27 @@ enum BoardStore {
         for (i, sq) in filled.enumerated() where !before[i].hasGoal && sq.hasGoal {
             let g = goal(at: i, on: board, in: persistence)
             g.titleText = sq.title
-            g.category = sq.category
+            g.categoryID = sq.category.id
         }
         save(persistence.context)
     }
 
-    static func addEntry(note: String, photo: Data?, to goal: Goal, in persistence: Persistence) {
-        let encoded = photo.flatMap(ImageTools.encode)
-        let entry: LogEntry = insert("LogEntry", near: persistence.store(of: goal), in: persistence.context)
+    static func addEntry(note: String, photos: [Data] = [], to goal: Goal, in persistence: Persistence) {
+        let store = persistence.store(of: goal)
+        let entry: LogEntry = insert("LogEntry", near: store, in: persistence.context)
         entry.uuid = UUID()
         entry.note = Clean.text(note, max: Limits.noteChars, multiline: true)
         entry.timestamp = Date()
-        entry.photo = encoded?.photo
-        entry.thumbnail = encoded?.thumbnail
         entry.goal = goal
+        for (i, data) in photos.prefix(Limits.photosPerEntry).enumerated() {
+            guard let encoded = ImageTools.encode(data) else { continue }
+            let p: EntryPhoto = insert("EntryPhoto", near: store, in: persistence.context)
+            p.uuid = UUID()
+            p.photo = encoded.photo
+            p.thumbnail = encoded.thumbnail
+            p.order = Int64(i)
+            p.entry = entry
+        }
         goal.updatedAt = Date()
         save(persistence.context)
     }
@@ -109,10 +118,12 @@ enum BoardStore {
 
     static let reactionEmoji = ["🎉", "❤️", "👏", "🔥", "😮"]
 
-    /// Adds my reaction, or removes it if I already reacted with that emoji.
-    static func toggleReaction(_ emoji: String, on goal: Goal, by owner: Owner, in persistence: Persistence) {
-        guard reactionEmoji.contains(emoji) else { return }
-        if let existing = goal.allReactions.first(where: { $0.memberID == owner.id && $0.emoji == emoji }) {
+    /// Adds my reaction to a goal or a progress note, or removes it if I already
+    /// reacted with that emoji. Any single emoji is allowed.
+    static func toggleReaction(_ emoji: String, on goal: Goal, entry: LogEntry? = nil, by owner: Owner, in persistence: Persistence) {
+        guard Emoji.isSingle(emoji) else { return }
+        let existingList = entry?.allReactions ?? goal.allReactions.filter { $0.entry == nil }
+        if let existing = existingList.first(where: { $0.memberID == owner.id && $0.emoji == emoji }) {
             persistence.context.delete(existing)
         } else {
             let r: Reaction = insert("Reaction", near: persistence.store(of: goal), in: persistence.context)
@@ -121,7 +132,7 @@ enum BoardStore {
             r.memberID = owner.id
             r.memberName = owner.name
             r.createdAt = Date()
-            r.goal = goal
+            if let entry { r.entry = entry } else { r.goal = goal }
         }
         save(persistence.context)
     }
@@ -172,6 +183,15 @@ enum BoardStore {
         save(context)
     }
 
+    /// Copies my profile picture and color onto all my cards, so family sees it.
+    static func updateProfile(_ owner: Owner, in context: NSManagedObjectContext) {
+        for b in myBoards(owner, in: context) {
+            if b.avatar != owner.avatar { b.avatar = owner.avatar }
+            if b.avatarColor != owner.color { b.avatarColor = owner.color }
+        }
+        save(context)
+    }
+
     // MARK: Families
 
     @discardableResult
@@ -180,9 +200,36 @@ enum BoardStore {
         family.uuid = UUID()
         family.name = Clean.text(name, max: Limits.boardTitleChars)
         family.createdAt = Date()
-        save(persistence.context)
+        saveCategories(CategoryInfo.defaults, for: family, in: persistence)
         if let board { join(board, to: family, in: persistence) }
         return family
+    }
+
+    static func rename(_ family: Family, to name: String, in context: NSManagedObjectContext) {
+        family.name = Clean.text(name, max: Limits.boardTitleChars)
+        save(context)
+    }
+
+    /// Replaces a family's category list: updates by id, adds new ones, removes
+    /// the rest. Goals pointing at a removed category show as "Other".
+    static func saveCategories(_ list: [CategoryInfo], for family: Family, in persistence: Persistence) {
+        let context = persistence.context
+        let clean = CategoryRules.sanitized(list)
+        var existing: [String: CategoryEntity] = [:]
+        for c in family.categories ?? [] { existing[c.key ?? ""] = c }
+        for (i, info) in clean.enumerated() {
+            let c: CategoryEntity = existing.removeValue(forKey: info.id)
+                ?? insert("Category", near: persistence.store(of: family), in: context)
+            c.key = info.id
+            c.name = info.name
+            c.colorHex = info.colorHex
+            c.symbol = info.symbol
+            c.minimum = Int64(info.minimum)
+            c.order = Int64(i)
+            c.family = family
+        }
+        for leftover in existing.values { context.delete(leftover) }
+        save(context)
     }
 
     /// Puts my card into a family. Objects can't span stores, so a card going
@@ -226,6 +273,8 @@ enum BoardStore {
         b.archivedAt = board.archivedAt
         b.ownerID = board.ownerID
         b.ownerName = board.ownerName
+        b.avatar = board.avatar
+        b.avatarColor = board.avatarColor
         for g in board.goals ?? [] {
             let ng: Goal = insert("Goal", near: store, in: context)
             ng.uuid = UUID()
@@ -245,6 +294,14 @@ enum BoardStore {
                 ne.photo = e.photo
                 ne.thumbnail = e.thumbnail
                 ne.goal = ng
+                for p in e.photos ?? [] {
+                    let np: EntryPhoto = insert("EntryPhoto", near: store, in: context)
+                    np.uuid = UUID()
+                    np.photo = p.photo
+                    np.thumbnail = p.thumbnail
+                    np.order = p.order
+                    np.entry = ne
+                }
             }
         }
         return b
@@ -266,10 +323,11 @@ enum BoardStore {
                 goals: b.squares.compactMap { $0 }.filter { !$0.isEmpty }.map { g in
                     BackupFile.GoalDTO(
                         id: g.uuid ?? UUID(), square: g.squareIndex, title: g.titleText, notes: g.notesText,
-                        category: g.category.rawValue, status: g.status.rawValue, updatedAt: g.lastChanged,
+                        category: g.categoryID, status: g.status.rawValue, updatedAt: g.lastChanged,
                         completedAt: g.completedAt,
                         entries: g.sortedEntries.map {
-                            BackupFile.EntryDTO(id: $0.uuid ?? UUID(), note: $0.noteText, timestamp: $0.time, photo: $0.photo)
+                            BackupFile.EntryDTO(id: $0.uuid ?? UUID(), note: $0.noteText, timestamp: $0.time,
+                                                photo: $0.allPhotos.first?.photo)
                         }
                     )
                 }
@@ -295,6 +353,8 @@ enum BoardStore {
             board.archivedAt = dto.archivedAt
             board.ownerID = owner.id
             board.ownerName = owner.name
+            board.avatar = owner.avatar
+            board.avatarColor = owner.color
             for gd in dto.goals {
                 let g: Goal = insert("Goal", near: store, in: context)
                 g.uuid = gd.id
@@ -326,6 +386,6 @@ enum BoardStore {
 
 extension WidgetSnapshot {
     init<S: Sequence>(board: Board, goals: S) where S.Element == Goal {
-        self.init(title: board.displayTitle, year: board.yearValue, squares: Board.snapshot(from: goals))
+        self.init(title: board.displayTitle, year: board.yearValue, squares: board.snapshot(using: goals))
     }
 }
