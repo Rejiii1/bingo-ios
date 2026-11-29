@@ -46,9 +46,11 @@ if [ -s "$terms" ]; then
   out=$(git grep --cached -nIiF -f "$terms" -- . 2>/dev/null || true)
   [ -n "$out" ] && report "Private term" "$out"
   if git rev-parse --verify -q HEAD >/dev/null; then
-    # Commits whose author/committer names were reviewed and accepted (messages are still scanned).
+    # Committer names are not checked: GitHub records the repo owner as committer when
+    # they merge on github.com, which the owner accepted. Author names and messages are.
+    # Commits whose author names were reviewed and accepted (messages are still scanned).
     allowed=$(grep -Eo '^[0-9a-f]{40}' scripts/scan-allowed-commits 2>/dev/null | paste -sd'|' -)
-    log=$(git log --all --format='%H %an | %cn%n%B' | { if [ -n "$allowed" ]; then grep -Ev "^($allowed) "; else cat; fi; })
+    log=$(git log --all --format='%H %an%n%B' | { if [ -n "$allowed" ]; then grep -Ev "^($allowed) "; else cat; fi; })
     out=$(echo "$log" | lc | grep -F -f "$terms"); rc=$?
     [ "$rc" -gt 1 ] && { echo "✗ grep failed (exit $rc) while scanning history"; exit 2; }
     [ -n "$out" ] && report "Private term in commit history" "$out"
