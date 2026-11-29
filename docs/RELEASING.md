@@ -28,11 +28,15 @@ Everything that builds and signs runs on GitHub's macOS runners, so no Mac is re
    | Secret | `PERSONAL_TERMS` | private words for the CI privacy scan, comma separated |
 
    Then Settings → Environments → `release` → add yourself as a required reviewer.
-6. **CloudKit schema (open item).** TestFlight and App Store builds use CloudKit's Production
-   environment, which only gets a schema after one is created in Development and deployed from
-   the CloudKit Console (Schema → Deploy Schema Changes). Creating it needs a development-signed
-   build run once on a device signed in to iCloud. Until then, TestFlight builds
-   save on device but won't sync. A follow-up will add a development-signed CI build for this.
+6. **CloudKit schema (once, and after any model change).** TestFlight and App Store builds use
+   CloudKit's Production environment, which needs a schema deployed from Development:
+   1. Actions → **TestFlight** → Run workflow with **cloudkit_env = Development**.
+   2. Install that build from TestFlight on an iPhone signed in to iCloud and open the app once
+      (it uploads the schema in the background; give it a minute on Wi-Fi).
+   3. [CloudKit Console](https://icloud.developer.apple.com) → your container → **Deploy Schema
+      Changes** → Deploy.
+   4. Run the workflow again with **Production** and use that build from then on. Data made in the
+      Development build stays in Development and won't appear in Production builds.
 
 ## Every release
 
