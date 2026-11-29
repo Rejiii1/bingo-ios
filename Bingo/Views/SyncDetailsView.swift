@@ -41,6 +41,24 @@ struct SyncDetailsView: View {
             }
         }
         .navigationTitle("Sync details")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    UIPasteboard.general.string = report
+                } label: {
+                    Label("Copy all", systemImage: "doc.on.doc")
+                }
+            }
+        }
+    }
+
+    private var report: String {
+        var lines = ["Account: \(log.accountStatus)", "Database: \(Persistence.cloudKitEnvironment)", "Version: \(version)", ""]
+        for e in log.entries {
+            lines.append("\(e.date.formatted(date: .omitted, time: .standard)) \(e.ok ? "OK" : "FAIL") \(e.title)")
+            if e.detail != "OK" { lines.append(e.detail) }
+        }
+        return lines.joined(separator: "\n")
     }
 
     private var version: String {

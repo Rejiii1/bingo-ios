@@ -58,7 +58,13 @@ final class SyncLog: ObservableObject {
         var lines = ["\(e.domain) \(e.code): \(e.localizedDescription)"]
         if let reason = e.localizedFailureReason { lines.append("reason: \(reason)") }
         for (key, value) in e.userInfo where key != NSUnderlyingErrorKey && key != NSLocalizedDescriptionKey {
-            if let s = value as? String { lines.append("\(key): \(s)") }
+            if let s = value as? String {
+                lines.append("\(key): \(s)")
+            } else if let ex = value as? NSException {
+                lines.append("\(key): \(ex.name.rawValue) \(ex.reason ?? "")")
+            } else if !(value is NSError), !(value is [NSError]) {
+                lines.append("\(key): \(String(String(describing: value).prefix(400)))")
+            }
         }
         if depth < 3 {
             var underlying: [NSError] = []
@@ -73,7 +79,7 @@ final class SyncLog: ObservableObject {
     }
 
     func add(_ title: String, ok: Bool, error: Error? = nil) {
-        let detail = error.map { String(SyncLog.describe($0 as NSError).prefix(1500)) } ?? (ok ? "OK" : "Failed")
+        let detail = error.map { String(SyncLog.describe($0 as NSError).prefix(2500)) } ?? (ok ? "OK" : "Failed")
         let entry = Entry(date: Date(), title: title, detail: detail, ok: ok)
         if Thread.isMainThread {
             entries = Array(([entry] + entries).prefix(30))
