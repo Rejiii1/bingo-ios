@@ -12,6 +12,13 @@ final class Family: NSManagedObject {
     @NSManaged var name: String?
     @NSManaged var createdAt: Date?
     @NSManaged var boards: Set<Board>?
+    @NSManaged var categories: Set<CategoryEntity>?
+
+    /// The family's categories in order, or the built-in set if none exist yet.
+    var categoryInfos: [CategoryInfo] {
+        let list = (categories ?? []).sorted { ($0.order, $0.name ?? "") < ($1.order, $1.name ?? "") }.map(\.info)
+        return list.isEmpty ? CategoryInfo.defaults : list
+    }
 
     var displayName: String { (name ?? "").isEmpty ? "Our Family" : (name ?? "") }
     var allBoards: [Board] { Array(boards ?? []) }
@@ -26,6 +33,8 @@ final class Board: NSManagedObject {
     @NSManaged var archivedAt: Date?
     @NSManaged var ownerID: String?
     @NSManaged var ownerName: String?
+    @NSManaged var avatar: Data?
+    @NSManaged var avatarColor: String?
     @NSManaged var goals: Set<Goal>?
     @NSManaged var family: Family?
 
@@ -35,8 +44,13 @@ final class Board: NSManagedObject {
     var displayTitle: String { (title ?? "").isEmpty ? "\(year) Bingo" : (title ?? "") }
     var ownerDisplayName: String { (ownerName ?? "").isEmpty ? "Someone" : (ownerName ?? "") }
 
+    var categoryInfos: [CategoryInfo] { family?.categoryInfos ?? CategoryInfo.defaults }
     var squares: [Goal?] { Board.squares(from: goals ?? []) }
-    var snapshot: [SquareState] { Board.snapshot(from: goals ?? []) }
+    var snapshot: [SquareState] { snapshot(using: goals ?? []) }
+
+    func snapshot<S: Sequence>(using goals: S) -> [SquareState] where S.Element == Goal {
+        Board.snapshot(from: goals, categories: categoryInfos)
+    }
 
     /// One goal per square. If sync ever produces two for the same square, the
     /// most recently updated wins.
@@ -49,10 +63,10 @@ final class Board: NSManagedObject {
         return out
     }
 
-    static func snapshot<S: Sequence>(from goals: S) -> [SquareState] where S.Element == Goal {
+    static func snapshot<S: Sequence>(from goals: S, categories: [CategoryInfo]) -> [SquareState] where S.Element == Goal {
         squares(from: goals).map { g in
             guard let g else { return SquareState() }
-            return SquareState(title: g.titleText, status: g.status, category: g.category)
+            return SquareState(title: g.titleText, status: g.status, category: CategoryInfo.resolve(g.categoryRaw, in: categories))
         }
     }
 }
@@ -93,9 +107,9 @@ final class Goal: NSManagedObject {
         }
     }
 
-    var category: GoalCategory {
-        get { GoalCategory(rawValue: categoryRaw ?? "") ?? .other }
-        set { categoryRaw = newValue.rawValue; updatedAt = Date() }
+    var categoryID: String {
+        get { categoryRaw ?? GoalCategory.other.rawValue }
+        set { categoryRaw = newValue; updatedAt = Date() }
     }
 
     var isEmpty: Bool { titleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -119,6 +133,28 @@ final class LogEntry: NSManagedObject {
     @NSManaged var photo: Data?
     @NSManaged var thumbnail: Data?
     @NSManaged var goal: Goal?
+    @NSManaged var photos: Set<EntryPhoto>?
+    @NSManaged var reactions: Set<Reaction>?
+
+    struct Picture: Identifiable {
+        let id: NSManagedObjectID
+        let photo: Data?
+        let thumbnail: Data?
+    }
+
+    /// All photos on this note: the original single photo plus any added since.
+    var allPhotos: [Picture] {
+        var out: [Picture] = []
+        if thumbnail != nil || photo != nil { out.append(Picture(id: objectID, photo: photo, thumbnail: thumbnail)) }
+        for p in (photos ?? []).sorted(by: { $0.order < $1.order }) {
+            out.append(Picture(id: p.objectID, photo: p.photo, thumbnail: p.thumbnail))
+        }
+        return out
+    }
+
+    var allReactions: [Reaction] {
+        (reactions ?? []).sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+    }
 
     var noteText: String { note ?? "" }
     var time: Date { timestamp ?? .distantPast }
@@ -134,6 +170,35 @@ final class Reaction: NSManagedObject {
     @NSManaged var memberName: String?
     @NSManaged var createdAt: Date?
     @NSManaged var goal: Goal?
+    @NSManaged var entry: LogEntry?
+}
+
+/// An extra photo on a progress note.
+@objc(EntryPhoto)
+final class EntryPhoto: NSManagedObject {
+    @NSManaged var uuid: UUID?
+    @NSManaged var photo: Data?
+    @NSManaged var thumbnail: Data?
+    @NSManaged var order: Int64
+    @NSManaged var entry: LogEntry?
+}
+
+/// A family's category: name, look, and how many squares each card should
+/// give it. `key` is the id goals point at.
+@objc(CategoryEntity)
+final class CategoryEntity: NSManagedObject {
+    @NSManaged var key: String?
+    @NSManaged var name: String?
+    @NSManaged var colorHex: String?
+    @NSManaged var symbol: String?
+    @NSManaged var minimum: Int64
+    @NSManaged var order: Int64
+    @NSManaged var family: Family?
+
+    var info: CategoryInfo {
+        CategoryInfo(id: key ?? "", name: (name ?? "").isEmpty ? "Category" : (name ?? ""),
+                     colorHex: colorHex ?? GoalCategory.other.hex, symbol: symbol ?? "star.fill", minimum: Int(minimum))
+    }
 }
 
 enum CoreDataModel {
@@ -191,6 +256,8 @@ enum CoreDataModel {
             attr("archivedAt", .dateAttributeType),
             attr("ownerID", .stringAttributeType, default: ""),
             attr("ownerName", .stringAttributeType, default: ""),
+            attr("avatar", .binaryDataAttributeType, external: true),
+            attr("avatarColor", .stringAttributeType, default: ""),
         ])
         let goal = entity("Goal", Goal.self, [
             attr("uuid", .UUIDAttributeType),
@@ -217,13 +284,31 @@ enum CoreDataModel {
             attr("createdAt", .dateAttributeType),
         ])
 
+        let photo = entity("EntryPhoto", EntryPhoto.self, [
+            attr("uuid", .UUIDAttributeType),
+            attr("photo", .binaryDataAttributeType, external: true),
+            attr("thumbnail", .binaryDataAttributeType, external: true),
+            attr("order", .integer64AttributeType, default: 0),
+        ])
+        let category = entity("Category", CategoryEntity.self, [
+            attr("key", .stringAttributeType, default: ""),
+            attr("name", .stringAttributeType, default: ""),
+            attr("colorHex", .stringAttributeType, default: ""),
+            attr("symbol", .stringAttributeType, default: ""),
+            attr("minimum", .integer64AttributeType, default: 0),
+            attr("order", .integer64AttributeType, default: 0),
+        ])
+
+        relate(family, "categories", toMany: true, .cascadeDeleteRule, category, "family", toMany: false, .nullifyDeleteRule)
+        relate(entry, "photos", toMany: true, .cascadeDeleteRule, photo, "entry", toMany: false, .nullifyDeleteRule)
+        relate(entry, "reactions", toMany: true, .cascadeDeleteRule, reaction, "entry", toMany: false, .nullifyDeleteRule)
         relate(family, "boards", toMany: true, .cascadeDeleteRule, board, "family", toMany: false, .nullifyDeleteRule)
         relate(board, "goals", toMany: true, .cascadeDeleteRule, goal, "board", toMany: false, .nullifyDeleteRule)
         relate(goal, "entries", toMany: true, .cascadeDeleteRule, entry, "goal", toMany: false, .nullifyDeleteRule)
         relate(goal, "reactions", toMany: true, .cascadeDeleteRule, reaction, "goal", toMany: false, .nullifyDeleteRule)
 
         let model = NSManagedObjectModel()
-        model.entities = [family, board, goal, entry, reaction]
+        model.entities = [family, board, goal, entry, reaction, photo, category]
         return model
     }()
 }

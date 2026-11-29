@@ -66,6 +66,6 @@ struct WidgetSnapshot: Codable, Equatable {
     static let sample = WidgetSnapshot(
         title: "2027 Bingo",
         year: 2027,
-        squares: sampleRows.map { SquareState(title: $0.0, status: $0.1, category: $0.2) }
+        squares: sampleRows.map { SquareState(title: $0.0, status: $0.1, category: .builtIn($0.2)) }
     )
 }

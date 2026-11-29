@@ -2,21 +2,28 @@ import CloudKit
 import CoreData
 import SwiftUI
 import UIKit
+import UserNotifications
 
 @main
 struct BingoApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var identity = Identity.shared
+    @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
     private let persistence = Persistence.shared
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .preferredColorScheme(Appearance(rawValue: appearance)?.scheme)
                 .environment(\.managedObjectContext, persistence.context)
                 .environment(\.persistence, persistence)
                 .environmentObject(identity)
                 .tint(Theme.purple)
-                .task { await identity.resolve(using: persistence) }
+                .task {
+                    await identity.resolve(using: persistence)
+                    identity.adoptProfile(from: BoardStore.allBoards(persistence.context))
+                    FamilyNotifications.shared.start(persistence, identity: identity)
+                }
         }
     }
 }
@@ -38,7 +45,17 @@ struct RootView: View {
 
 /// Accepting a family invite arrives through the scene delegate, so SwiftUI
 /// needs a small UIKit bridge.
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let config = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)

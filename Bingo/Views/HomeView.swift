@@ -9,7 +9,7 @@ struct HomeView: View {
     @FetchRequest(fetchRequest: HomeView.goalRequest) private var goals: FetchedResults<Goal>
     @FetchRequest(fetchRequest: HomeView.entryRequest) private var entries: FetchedResults<LogEntry>
     @FetchRequest(fetchRequest: HomeView.reactionRequest) private var reactions: FetchedResults<Reaction>
-    @State private var viewing: LogEntry?
+    @State private var viewing: LogEntry.Picture?
 
     static var boardRequest: NSFetchRequest<Board> {
         let r = NSFetchRequest<Board>(entityName: "Board")
@@ -80,7 +80,7 @@ struct HomeView: View {
             }
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("Home")
-            .sheet(item: $viewing) { entry in HomePhotoView(entry: entry) }
+            .sheet(item: $viewing) { pic in PhotoPager(photos: [pic.photo ?? pic.thumbnail].compactMap { $0 }) }
         }
     }
 }
@@ -90,6 +90,8 @@ struct FamilySummary {
     struct Activity: Identifiable {
         let id: NSManagedObjectID
         let who: String
+        let avatar: Data?
+        let avatarColor: String?
         let goal: String
         let note: String
         let date: Date
@@ -103,13 +105,13 @@ struct FamilySummary {
     var inProgress = 0
     var lines = 0
     var combined = CardStats()
-    var photos: [LogEntry] = []
+    var photos: [LogEntry.Picture] = []
     var activity: [Activity] = []
 
     var rate: Int { Stats.percent(completed, of: total) }
 
     init(boards: [Board]) {
-        var allEntries: [(LogEntry, String, String)] = []
+        var allPictures: [(LogEntry.Picture, Date)] = []
         for board in boards {
             let snap = board.snapshot
             let s = Stats.card(snap)
@@ -118,7 +120,7 @@ struct FamilySummary {
             inProgress += s.inProgress
             lines += s.lines
             for (cat, p) in s.byCategory {
-                var c = combined.byCategory[cat] ?? CardStats.CategoryProgress()
+                var c = combined.byCategory[cat] ?? CardStats.CategoryProgress(info: p.info)
                 c.total += p.total
                 c.completed += p.completed
                 combined.byCategory[cat] = c
@@ -126,19 +128,23 @@ struct FamilySummary {
             for goal in board.goals ?? [] where !goal.isEmpty {
                 let emoji = goal.allReactions.compactMap(\.emoji)
                 if goal.status == .completed, let done = goal.completedAt {
-                    activity.append(Activity(id: goal.objectID, who: board.ownerDisplayName, goal: goal.titleText, note: "",
+                    activity.append(Activity(id: goal.objectID, who: board.ownerDisplayName, avatar: board.avatar,
+                                             avatarColor: board.avatarColor, goal: goal.titleText, note: "",
                                              date: done, isCompletion: true, reactions: emoji, thumbnail: nil))
                 }
                 for e in goal.entries ?? [] {
-                    allEntries.append((e, board.ownerDisplayName, goal.titleText))
-                    activity.append(Activity(id: e.objectID, who: board.ownerDisplayName, goal: goal.titleText, note: e.noteText,
-                                             date: e.time, isCompletion: false, reactions: [], thumbnail: e.thumbnail))
+                    let pics = e.allPhotos
+                    allPictures += pics.map { ($0, e.time) }
+                    activity.append(Activity(id: e.objectID, who: board.ownerDisplayName, avatar: board.avatar,
+                                             avatarColor: board.avatarColor, goal: goal.titleText, note: e.noteText,
+                                             date: e.time, isCompletion: false, reactions: e.allReactions.compactMap(\.emoji),
+                                             thumbnail: pics.first?.thumbnail))
                 }
             }
         }
         combined.total = total
         combined.completed = completed
-        photos = allEntries.filter { $0.0.thumbnail != nil }.sorted { $0.0.time > $1.0.time }.prefix(12).map { $0.0 }
+        photos = allPictures.filter { $0.0.thumbnail != nil }.sorted { $0.1 > $1.1 }.prefix(12).map { $0.0 }
         activity = Array(activity.sorted { $0.date > $1.date }.prefix(30))
     }
 }
@@ -190,7 +196,7 @@ private struct MembersCard: View {
                     CardView(board: board, editable: isMine(board) && !board.isArchived)
                 } label: {
                     HStack(spacing: 12) {
-                        MiniGrid(squares: board.snapshot).frame(width: 40, height: 40)
+                        AvatarView(name: board.ownerDisplayName, photo: board.avatar, colorHex: board.avatarColor, size: 40)
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 Text(isMine(board) ? "You" : board.ownerDisplayName).font(.subheadline.weight(.semibold))
@@ -215,15 +221,15 @@ private struct MembersCard: View {
 }
 
 private struct PhotosCard: View {
-    let photos: [LogEntry]
-    let onTap: (LogEntry) -> Void
+    let photos: [LogEntry.Picture]
+    let onTap: (LogEntry.Picture) -> Void
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Recent photos").font(.headline)
             LazyVGrid(columns: columns, spacing: 4) {
-                ForEach(photos, id: \.objectID) { entry in
+                ForEach(photos) { entry in
                     if let data = entry.thumbnail, let ui = UIImage(data: data) {
                         Button { onTap(entry) } label: {
                             Color.clear
@@ -254,9 +260,14 @@ private struct ActivityCard: View {
             }
             ForEach(items) { item in
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: item.isCompletion ? "checkmark.seal.fill" : "text.bubble.fill")
-                        .foregroundStyle(item.isCompletion ? Theme.green : Theme.blue)
-                        .frame(width: 22)
+                    AvatarView(name: item.who, photo: item.avatar, colorHex: item.avatarColor, size: 32)
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: item.isCompletion ? "checkmark.seal.fill" : "text.bubble.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(item.isCompletion ? Theme.green : Theme.blue)
+                                .background(Circle().fill(Color(.secondarySystemGroupedBackground)))
+                                .offset(x: 4, y: 4)
+                        }
                     VStack(alignment: .leading, spacing: 3) {
                         (Text(item.who).bold() + Text(item.isCompletion ? " finished " : " made progress on ") + Text(item.goal).bold())
                             .font(.subheadline)
@@ -282,27 +293,5 @@ private struct ActivityCard: View {
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-}
-
-private struct HomePhotoView: View {
-    @Environment(\.dismiss) private var dismiss
-    let entry: LogEntry
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if let data = entry.photo, let ui = UIImage(data: data) {
-                    Image(uiImage: ui).resizable().scaledToFit()
-                } else {
-                    ContentUnavailableView("Photo not downloaded yet", systemImage: "icloud.and.arrow.down")
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-            }
-        }
     }
 }

@@ -62,7 +62,7 @@ struct CardView: View {
     }
 
     var body: some View {
-        let snap = Board.snapshot(from: goals)
+        let snap = board.snapshot(using: goals)
         let stats = Stats.card(snap)
         let winning = BingoRules.winningSquares(snap)
         let oneAway: Set<Int> = editable ? BingoRules.oneAway(snap) : []
@@ -71,9 +71,12 @@ struct CardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if !isMine {
-                    Label("\(board.ownerDisplayName)'s card", systemImage: "person.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        board.ownerAvatar
+                        Text("\(board.ownerDisplayName)'s card")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 StatsHeader(stats: stats)
                 LazyVGrid(columns: columns, spacing: 8) {
@@ -101,6 +104,8 @@ struct CardView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                 }
+                let minimums = CategoryRules.minimums(snap, categories: board.categoryInfos)
+                if !minimums.isEmpty { MinimumsView(minimums: minimums) }
                 if stats.total > 0 { CategoryProgressView(stats: stats) }
             }
             .padding()
@@ -227,10 +232,11 @@ struct CategoryProgressView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("By category").font(.headline)
-            ForEach(GoalCategory.allCases) { cat in
-                if let p = stats.byCategory[cat] {
+            ForEach(stats.byCategory.values.sorted { $0.info.name < $1.info.name }, id: \.info.id) { p in
+                let cat = p.info
+                Group {
                     HStack {
-                        Label(cat.label, systemImage: cat.symbol)
+                        Label(cat.name, systemImage: cat.symbol)
                             .font(.subheadline)
                             .foregroundStyle(Theme.color(for: cat))
                         Spacer()
@@ -279,11 +285,41 @@ struct StartCardView: View {
                     BoardStore.createBoard(year: thisYear, owner: identity.owner, in: persistence)
                 }
             }
-            Text("Moving from the web version? Import it in Settings.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
         .padding(24)
         .navigationTitle("Bucket List Bingo")
+    }
+}
+
+/// The family's rule of "at least N goals in each category", checked off.
+struct MinimumsView: View {
+    let minimums: [CategoryRules.Shortfall]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Category minimums").font(.headline)
+                Spacer()
+                let met = minimums.filter(\.met).count
+                Text("\(met)/\(minimums.count) met")
+                    .font(.subheadline)
+                    .foregroundStyle(met == minimums.count ? Theme.green : .secondary)
+            }
+            ForEach(minimums, id: \.category.id) { m in
+                HStack {
+                    Image(systemName: m.met ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(m.met ? Theme.green : .secondary)
+                    Label(m.category.name, systemImage: m.category.symbol)
+                        .foregroundStyle(Theme.color(for: m.category))
+                    Spacer()
+                    Text("\(m.have) of \(m.need)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+            }
+        }
+        .padding()
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

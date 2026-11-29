@@ -80,49 +80,6 @@ final class BackupTests: XCTestCase {
     }
 }
 
-final class LegacyImportTests: XCTestCase {
-    func testReadsWebExport() throws {
-        let members = try LegacyImport.members(from: Data(Fixtures.legacyJSON.utf8), year: 2026)
-        XCTAssertEqual(members.count, 1, "people with no goals are skipped")
-        let board = members[0].board
-        XCTAssertEqual(board.year, 2026)
-        XCTAssertEqual(board.goals.map(\.square), [0, 2, 3], "grid position is the square; blank goals are dropped")
-
-        let race = board.goals[0]
-        XCTAssertEqual(race.status, GoalStatus.completed.rawValue)
-        XCTAssertEqual(race.category, GoalCategory.health.rawValue)
-        XCTAssertNotNil(race.completedAt)
-        XCTAssertEqual(race.entries.map(\.note), ["Halfway there"])
-        XCTAssertTrue(race.entries.allSatisfy { $0.photo == nil })
-
-        XCTAssertEqual(board.goals[1].category, GoalCategory.adventure.rawValue)
-        XCTAssertEqual(board.goals[2].status, GoalStatus.notStarted.rawValue)
-        XCTAssertEqual(board.goals[2].category, GoalCategory.other.rawValue)
-    }
-
-    func testRejectsGarbage() {
-        XCTAssertThrowsError(try LegacyImport.members(from: Data("[]".utf8), year: 2026))
-        XCTAssertThrowsError(try LegacyImport.members(from: Data(#"{"familyMembers":[]}"#.utf8), year: 2026)) {
-            XCTAssertEqual($0 as? LegacyImport.Failure, .noMembers)
-        }
-    }
-
-    func testDates() {
-        XCTAssertNotNil(LegacyImport.date("2026-03-01T12:00:00.000Z"))
-        XCTAssertNotNil(LegacyImport.date("2026-03-01T12:00:00Z"))
-        XCTAssertNotNil(LegacyImport.date("2026-03-01 12:00:00"))
-        XCTAssertEqual(LegacyImport.date(NSNumber(value: 1_767_225_600_000))?.timeIntervalSince1970, 1_767_225_600)
-        XCTAssertNil(LegacyImport.date("yesterday"))
-    }
-
-    func testCategoryGuesses() {
-        XCTAssertEqual(LegacyImport.category(named: "Health & Fitness"), .health)
-        XCTAssertEqual(LegacyImport.category(named: "Travel"), .adventure)
-        XCTAssertEqual(LegacyImport.category(named: "Around the House"), .home)
-        XCTAssertEqual(LegacyImport.category(named: "Misc"), .other)
-    }
-}
-
 final class StoreTests: XCTestCase {
     private let me = Owner(id: "sample-owner", name: "Sample Person A")
     private let other = Owner(id: "sample-other", name: "Sample Person B")
@@ -187,8 +144,27 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(goal.allReactions.count, 3)
         BoardStore.toggleReaction("🎉", on: goal, by: me, in: p)
         XCTAssertEqual(goal.allReactions.count, 2, "second tap removes my reaction")
-        BoardStore.toggleReaction("💩", on: goal, by: me, in: p)
-        XCTAssertEqual(goal.allReactions.count, 2, "only the built-in emoji are allowed")
+        BoardStore.toggleReaction("abc", on: goal, by: me, in: p)
+        XCTAssertEqual(goal.allReactions.count, 2, "only single emoji are allowed")
+        BoardStore.toggleReaction("🦄", on: goal, by: other, in: p)
+        XCTAssertEqual(goal.allReactions.count, 3, "any single emoji works")
+
+        BoardStore.addEntry(note: "Halfway", to: goal, in: p)
+        let entry = try XCTUnwrap(goal.sortedEntries.first)
+        BoardStore.toggleReaction("👏", on: goal, entry: entry, by: me, in: p)
+        XCTAssertEqual(entry.allReactions.count, 1)
+        XCTAssertEqual(goal.allReactions.count, 3, "note reactions stay off the goal")
+
+        XCTAssertEqual(family.categoryInfos.map(\.id), CategoryInfo.defaults.map(\.id), "new families start with the built-in categories")
+        var cats = family.categoryInfos
+        cats[0].minimum = 3
+        cats.append(CategoryInfo(id: UUID().uuidString, name: " Road trips ", colorHex: "#3B82F6", symbol: "car.fill", minimum: 2))
+        BoardStore.saveCategories(cats, for: family, in: p)
+        XCTAssertEqual(family.categoryInfos.count, cats.count)
+        XCTAssertEqual(family.categoryInfos.last?.name, "Road trips")
+        XCTAssertEqual(CategoryRules.totalMinimum(family.categoryInfos), 5)
+        BoardStore.saveCategories(Array(cats.dropFirst()), for: family, in: p)
+        XCTAssertEqual(family.categoryInfos.count, cats.count - 1)
 
         let solo = BoardStore.leave(mine, in: p)
         XCTAssertNil(solo.family)

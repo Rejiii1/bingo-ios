@@ -7,6 +7,8 @@ import Foundation
 struct Owner: Equatable {
     var id: String
     var name: String
+    var avatar: Data? = nil
+    var color: String = ""
 }
 
 final class Identity: ObservableObject {
@@ -33,9 +35,41 @@ final class Identity: ObservableObject {
             userID = local
         }
         displayName = defaults.string(forKey: Keys.name) ?? ""
+        avatarColor = defaults.string(forKey: "identity.avatarColor") ?? ""
+        avatar = try? Data(contentsOf: Identity.avatarURL)
     }
 
-    var owner: Owner { Owner(id: userID, name: displayName.isEmpty ? "Me" : displayName) }
+    @Published var avatar: Data? {
+        didSet { Identity.writeAvatar(avatar) }
+    }
+    @Published var avatarColor: String {
+        didSet { defaults.set(avatarColor, forKey: "identity.avatarColor") }
+    }
+
+    private static var avatarURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("avatar.jpg")
+    }
+
+    private static func writeAvatar(_ data: Data?) {
+        if let data {
+            try? data.write(to: avatarURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } else {
+            try? FileManager.default.removeItem(at: avatarURL)
+        }
+    }
+
+    var owner: Owner {
+        Owner(id: userID, name: displayName.isEmpty ? "Me" : displayName, avatar: avatar, color: avatarColor)
+    }
+
+    /// On a new device, picks up the picture already set on my synced cards.
+    func adoptProfile(from boards: [Board]) {
+        guard avatar == nil, avatarColor.isEmpty,
+              let b = boards.filter({ isMine($0) }).max(by: { $0.created < $1.created }) else { return }
+        if let a = b.avatar { avatar = a }
+        if let c = b.avatarColor, !c.isEmpty { avatarColor = c }
+        if displayName.isEmpty, let n = b.ownerName, !n.isEmpty, n != "Me" { displayName = n }
+    }
     var isResolved: Bool { !userID.hasPrefix("local-") }
 
     func isMine(_ board: Board) -> Bool { board.ownerID == userID }

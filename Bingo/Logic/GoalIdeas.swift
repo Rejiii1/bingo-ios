@@ -55,7 +55,7 @@ enum GoalIdeas {
         var pool = all.filter { !used.contains($0.title.lowercased()) }.shuffled(using: &rng)
         return squares.map { sq in
             guard !sq.hasGoal, let idea = pool.popLast() else { return sq }
-            return SquareState(title: idea.title, status: .notStarted, category: idea.category)
+            return SquareState(title: idea.title, status: .notStarted, category: .builtIn(idea.category))
         }
     }
 }

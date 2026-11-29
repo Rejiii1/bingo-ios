@@ -132,3 +132,56 @@ final class IdeasTests: XCTestCase {
         XCTAssertEqual(Set(filled.map { $0.title.lowercased() }).count, 16)
     }
 }
+
+final class CategoryTests: XCTestCase {
+    func testResolveFallsBackToBuiltInThenOther() {
+        let custom = CategoryInfo(id: "C1", name: "Custom", colorHex: "#123456", symbol: "star.fill")
+        XCTAssertEqual(CategoryInfo.resolve("C1", in: [custom]), custom)
+        XCTAssertEqual(CategoryInfo.resolve("health", in: [custom]).name, GoalCategory.health.label)
+        XCTAssertEqual(CategoryInfo.resolve("gone", in: [custom]), .fallback)
+        XCTAssertEqual(CategoryInfo.resolve(nil, in: []), .fallback)
+    }
+
+    func testMinimums() {
+        var health = CategoryInfo.builtIn(.health)
+        health.minimum = 3
+        var other = CategoryInfo.builtIn(.adventure)
+        other.minimum = 1
+        var card = Fixtures.card(titled: [0, 1, 2])
+        for i in 0..<3 { card[i].category = health }
+        let result = CategoryRules.minimums(card, categories: [health, other, .builtIn(.home)])
+        XCTAssertEqual(result.count, 2, "categories without a minimum are skipped")
+        XCTAssertTrue(result[0].met)
+        XCTAssertEqual(result[1].have, 0)
+        XCTAssertFalse(result[1].met)
+    }
+
+    func testSanitizeClampsMinimumsToTheCard() {
+        let list = [
+            CategoryInfo(id: "a", name: "  A ", colorHex: "bad", symbol: "", minimum: 10),
+            CategoryInfo(id: "a", name: "Dupe", colorHex: "#000000", symbol: "x", minimum: 1),
+            CategoryInfo(id: "b", name: "", colorHex: "#000000", symbol: "x", minimum: 1),
+            CategoryInfo(id: "c", name: "C", colorHex: "#000000", symbol: "x", minimum: 10),
+        ]
+        let clean = CategoryRules.sanitized(list)
+        XCTAssertEqual(clean.map(\.id), ["a", "c"])
+        XCTAssertEqual(clean[0].name, "A")
+        XCTAssertEqual(clean[0].colorHex, GoalCategory.other.hex)
+        XCTAssertEqual(clean[0].symbol, "star.fill")
+        XCTAssertEqual(CategoryRules.totalMinimum(clean), BingoRules.squareCount)
+    }
+
+    func testEmoji() {
+        XCTAssertTrue(Emoji.isSingle("🎉"))
+        XCTAssertTrue(Emoji.isSingle("❤️"))
+        XCTAssertTrue(Emoji.isSingle("👍🏽"))
+        XCTAssertFalse(Emoji.isSingle("a"))
+        XCTAssertFalse(Emoji.isSingle("1"))
+        XCTAssertFalse(Emoji.isSingle("🎉🎉"))
+        XCTAssertFalse(Emoji.isSingle(""))
+    }
+
+    func testAvatarGradientIsStable() {
+        XCTAssertEqual(AvatarView.gradient(for: "Sample Person A").0, AvatarView.gradient(for: "Sample Person A").0)
+    }
+}

@@ -8,9 +8,10 @@ struct CardStats: Equatable {
     var failed = 0
     var lines = 0
     var blackout = false
-    var byCategory: [GoalCategory: CategoryProgress] = [:]
+    var byCategory: [String: CategoryProgress] = [:]
 
     struct CategoryProgress: Equatable {
+        var info: CategoryInfo = .fallback
         var total = 0
         var completed = 0
         var rate: Int { Stats.percent(completed, of: total) }
@@ -31,7 +32,7 @@ enum Stats {
         var s = CardStats()
         for sq in squares where sq.hasGoal {
             s.total += 1
-            var cat = s.byCategory[sq.category] ?? CardStats.CategoryProgress()
+            var cat = s.byCategory[sq.category.id] ?? CardStats.CategoryProgress(info: sq.category)
             cat.total += 1
             switch sq.status {
             case .completed:
@@ -41,7 +42,7 @@ enum Stats {
             case .failed: s.failed += 1
             case .notStarted: s.notStarted += 1
             }
-            s.byCategory[sq.category] = cat
+            s.byCategory[sq.category.id] = cat
         }
         s.lines = BingoRules.completedLines(squares).count
         s.blackout = BingoRules.isBlackout(squares)
