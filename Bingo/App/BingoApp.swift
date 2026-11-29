@@ -24,12 +24,12 @@ struct BingoApp: App {
 struct RootView: View {
     var body: some View {
         TabView {
+            HomeView()
+                .tabItem { Label("Home", systemImage: "house.fill") }
             CardTab()
                 .tabItem { Label("My Card", systemImage: "square.grid.3x3.fill") }
             FamilyTab()
                 .tabItem { Label("Family", systemImage: "person.3.fill") }
-            ArchiveView()
-                .tabItem { Label("Archive", systemImage: "archivebox") }
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }

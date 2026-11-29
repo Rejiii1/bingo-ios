@@ -14,8 +14,7 @@ struct ArchiveView: View {
 
     var body: some View {
         let archived = boards.filter { identity.isMine($0) }
-        NavigationStack {
-            Group {
+        Group {
                 if archived.isEmpty {
                     ContentUnavailableView(
                         "No past cards yet",
@@ -32,8 +31,7 @@ struct ArchiveView: View {
                     }
                 }
             }
-            .navigationTitle("Archive")
-        }
+        .navigationTitle("Past cards")
     }
 }
 

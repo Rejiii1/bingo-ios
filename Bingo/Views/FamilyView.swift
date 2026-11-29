@@ -162,8 +162,6 @@ struct FamilyView: View {
                 }
             }
 
-            FeedSection(boards: Array(boards))
-
             Section {
                 if persistence.canShare, let id = persistence.cloudKitContainerID {
                     if !persistence.isInSharedStore(family) {
@@ -269,68 +267,6 @@ private struct MemberRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-    }
-}
-
-/// Recent completions and progress notes across the family's cards.
-private struct FeedSection: View {
-    let boards: [Board]
-
-    struct Item: Identifiable {
-        let id: NSManagedObjectID
-        let who: String
-        let text: String
-        let goalTitle: String
-        let date: Date
-        let thumbnail: Data?
-        let isCompletion: Bool
-    }
-
-    var body: some View {
-        let items = feed()
-        if !items.isEmpty {
-            Section("Recent") {
-                ForEach(items) { item in
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: item.isCompletion ? "checkmark.seal.fill" : "text.bubble.fill")
-                            .foregroundStyle(item.isCompletion ? Theme.green : Theme.blue)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("\(item.who) \(item.isCompletion ? "finished" : "made progress on") \(item.goalTitle)")
-                                .font(.subheadline.weight(.semibold))
-                            if !item.text.isEmpty { Text(item.text).font(.subheadline) }
-                            Text(item.date.formatted(.relative(presentation: .named)))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                        if let data = item.thumbnail, let ui = UIImage(data: data) {
-                            Image(uiImage: ui)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 44, height: 44)
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func feed() -> [Item] {
-        var out: [Item] = []
-        for board in boards {
-            for goal in board.goals ?? [] where !goal.isEmpty {
-                if goal.status == .completed, let done = goal.completedAt {
-                    out.append(Item(id: goal.objectID, who: board.ownerDisplayName, text: "", goalTitle: goal.titleText,
-                                    date: done, thumbnail: nil, isCompletion: true))
-                }
-                for e in goal.entries ?? [] {
-                    out.append(Item(id: e.objectID, who: board.ownerDisplayName, text: e.noteText, goalTitle: goal.titleText,
-                                    date: e.time, thumbnail: e.thumbnail, isCompletion: false))
-                }
-            }
-        }
-        return Array(out.sorted { $0.date > $1.date }.prefix(30))
     }
 }
 
