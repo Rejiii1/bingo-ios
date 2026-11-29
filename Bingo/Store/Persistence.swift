@@ -101,14 +101,37 @@ final class Persistence {
             SyncLog.shared.add("Schema upload (done earlier)", ok: true)
             return
         }
+        guard let id = container.persistentStoreDescriptions.first?.cloudKitContainerOptions?.containerIdentifier else { return }
+        // A separate, throwaway container with only a private-database store:
+        // schema initialization can't run against the shared database, and
+        // shouldn't race the app's own mirroring.
         DispatchQueue.global(qos: .utility).async {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("schema-init-\(UUID().uuidString).sqlite")
+            let c = NSPersistentCloudKitContainer(name: "SchemaInit", managedObjectModel: CoreDataModel.model)
+            let d = NSPersistentStoreDescription(url: url)
+            d.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)
+            let options = NSPersistentCloudKitContainerOptions(containerIdentifier: id)
+            options.databaseScope = .private
+            d.cloudKitContainerOptions = options
+            d.shouldAddStoreAsynchronously = false
+            c.persistentStoreDescriptions = [d]
+            var loadError: Error?
+            c.loadPersistentStores { _, error in loadError = error }
+            if let loadError {
+                SyncLog.shared.add("Schema upload (setup)", ok: false, error: loadError)
+                return
+            }
             do {
-                try container.initializeCloudKitSchema(options: [])
+                try c.initializeCloudKitSchema(options: [])
                 UserDefaults.standard.set(true, forKey: key)
                 SyncLog.shared.add("Schema upload", ok: true)
             } catch {
                 SyncLog.shared.add("Schema upload", ok: false, error: error)
             }
+            for store in c.persistentStoreCoordinator.persistentStores {
+                try? c.persistentStoreCoordinator.remove(store)
+            }
+            try? FileManager.default.removeItem(at: url)
         }
     }
 
