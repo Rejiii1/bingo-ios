@@ -56,6 +56,10 @@ final class SyncLog: ObservableObject {
     /// Core Data's 134060 show their real cause.
     static func describe(_ e: NSError, depth: Int = 0) -> String {
         var lines = ["\(e.domain) \(e.code): \(e.localizedDescription)"]
+        let full = String(describing: e)
+        if depth == 0, full.contains("server message") || full.contains("partial errors") {
+            lines.append(full)
+        }
         if let reason = e.localizedFailureReason { lines.append("reason: \(reason)") }
         for (key, value) in e.userInfo where key != NSUnderlyingErrorKey && key != NSLocalizedDescriptionKey {
             if let s = value as? String {

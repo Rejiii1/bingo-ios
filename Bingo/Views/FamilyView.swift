@@ -241,7 +241,9 @@ struct FamilyInvite: Transferable {
             guard let family = try persistence.context.existingObject(with: id) as? Family else {
                 throw CocoaError(.fileNoSuchFile)
             }
+            SyncLog.shared.add("Create invite: started", ok: true)
             let (share, _) = try await persistence.share(family)
+            SyncLog.shared.add("Create invite: \(share.url == nil ? "no link yet" : "link ready")", ok: share.url != nil)
             return share
         } catch {
             SyncLog.shared.add("Create invite", ok: false, error: error)
