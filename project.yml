@@ -33,7 +33,7 @@ targets:
         com.apple.developer.icloud-services:
           - CloudKit
         com.apple.developer.icloud-container-identifiers:
-          - iCloud.$(PRODUCT_BUNDLE_IDENTIFIER)
+          - $(CLOUDKIT_CONTAINER)
         com.apple.developer.icloud-container-environment: $(CLOUDKIT_ENV)
         com.apple.security.application-groups:
           - group.$(BUNDLE_ID_PREFIX).goalbingo
@@ -62,7 +62,7 @@ targets:
           - UIInterfaceOrientationPortrait
         UIBackgroundModes:
           - remote-notification
-        CloudKitContainerIdentifier: iCloud.$(PRODUCT_BUNDLE_IDENTIFIER)
+        CloudKitContainerIdentifier: $(CLOUDKIT_CONTAINER)
         CKSharingSupported: true
         CloudKitEnvironment: $(CLOUDKIT_ENV)
         AppGroupIdentifier: group.$(BUNDLE_ID_PREFIX).goalbingo
