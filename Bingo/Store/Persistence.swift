@@ -60,6 +60,7 @@ final class Persistence {
                 cloudKitContainerID = validID
                 privateStore = c.persistentStoreCoordinator.persistentStore(for: priv.url!)
                 sharedStore = c.persistentStoreCoordinator.persistentStore(for: shared.url!)
+                Persistence.initializeSchemaIfDevelopment(c)
                 Persistence.configure(c.viewContext)
                 return
             }
@@ -83,6 +84,27 @@ final class Persistence {
         cloudKitContainerID = nil
         privateStore = c.persistentStoreCoordinator.persistentStores.first
         Persistence.configure(c.viewContext)
+    }
+
+    static var cloudKitEnvironment: String {
+        Bundle.main.object(forInfoDictionaryKey: "CloudKitEnvironment") as? String ?? "Production"
+    }
+
+    /// In a Development-environment build, pushes every record type and field to
+    /// CloudKit once so the schema can be deployed to Production from the
+    /// CloudKit Console. Never runs in Production builds.
+    private static func initializeSchemaIfDevelopment(_ container: NSPersistentCloudKitContainer) {
+        guard cloudKitEnvironment == "Development" else { return }
+        let key = "cloudkit.schemaInitialized"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        DispatchQueue.global(qos: .utility).async {
+            do {
+                try container.initializeCloudKitSchema(options: [])
+                UserDefaults.standard.set(true, forKey: key)
+            } catch {
+                UserDefaults.standard.set(false, forKey: key)
+            }
+        }
     }
 
     private static func storeDirectory() -> URL {
