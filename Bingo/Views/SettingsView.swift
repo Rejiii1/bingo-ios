@@ -33,6 +33,9 @@ struct SettingsView: View {
 
                 Section {
                     Label(syncTitle, systemImage: syncSymbol)
+                    if persistence.mode == .iCloud {
+                        NavigationLink("Sync details") { SyncDetailsView() }
+                    }
                 } header: {
                     Text("Sync")
                 } footer: {

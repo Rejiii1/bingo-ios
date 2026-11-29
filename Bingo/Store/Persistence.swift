@@ -60,6 +60,7 @@ final class Persistence {
                 cloudKitContainerID = validID
                 privateStore = c.persistentStoreCoordinator.persistentStore(for: priv.url!)
                 sharedStore = c.persistentStoreCoordinator.persistentStore(for: shared.url!)
+                SyncLog.shared.start(c, sharedStoreID: sharedStore?.identifier, containerID: validID)
                 Persistence.initializeSchemaIfDevelopment(c)
                 Persistence.configure(c.viewContext)
                 return
@@ -96,13 +97,17 @@ final class Persistence {
     private static func initializeSchemaIfDevelopment(_ container: NSPersistentCloudKitContainer) {
         guard cloudKitEnvironment == "Development" else { return }
         let key = "cloudkit.schemaInitialized"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        guard !UserDefaults.standard.bool(forKey: key) else {
+            SyncLog.shared.add("Schema upload (done earlier)", ok: true)
+            return
+        }
         DispatchQueue.global(qos: .utility).async {
             do {
                 try container.initializeCloudKitSchema(options: [])
                 UserDefaults.standard.set(true, forKey: key)
+                SyncLog.shared.add("Schema upload", ok: true)
             } catch {
-                UserDefaults.standard.set(false, forKey: key)
+                SyncLog.shared.add("Schema upload", ok: false, error: error)
             }
         }
     }
