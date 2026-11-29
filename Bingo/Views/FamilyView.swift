@@ -125,13 +125,24 @@ struct FamilyView: View {
             FeedSection(boards: Array(boards))
 
             Section {
-                if persistence.canShare {
-                    Button {
-                        Task { await invite() }
-                    } label: {
-                        Label(preparing ? "Preparing invite…" : "Invite or manage people", systemImage: "person.badge.plus")
+                if persistence.canShare, let id = persistence.cloudKitContainerID {
+                    if !persistence.isInSharedStore(family) {
+                        ShareLink(
+                            item: FamilyInvite(familyID: family.objectID, containerID: id),
+                            preview: SharePreview("Join \(family.displayName) on Bucket List Bingo")
+                        ) {
+                            Label("Invite people", systemImage: "person.badge.plus")
+                        }
                     }
-                    .disabled(preparing)
+                    if persistence.existingShare(for: family) != nil {
+                        Button {
+                            Task { await manage() }
+                        } label: {
+                            Label(preparing ? "Opening…" : (persistence.isInSharedStore(family) ? "See who's in / leave" : "Manage people"),
+                                  systemImage: "person.2.badge.gearshape")
+                        }
+                        .disabled(preparing)
+                    }
                 }
                 if let mine {
                     Button("Take my card out of this family", role: .destructive) {
@@ -150,14 +161,51 @@ struct FamilyView: View {
     }
 
     @MainActor
-    private func invite() async {
+    private func manage() async {
         preparing = true
         defer { preparing = false }
         do {
             let (share, container) = try await persistence.share(family)
             CloudSharing.present(share: share, container: container, family: family, persistence: persistence)
         } catch {
+            SyncLog.shared.add("Open sharing", ok: false, error: error)
             inviteError = "Check that you're signed in to iCloud and online, then try again."
+        }
+    }
+}
+
+/// What the Invite button hands to the system share sheet. The share is only
+/// created (or reused) when the person actually picks Messages, Mail or Copy Link.
+struct FamilyInvite: Transferable {
+    let familyID: NSManagedObjectID
+    let containerID: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        CKShareTransferRepresentation { invite in
+            let options = CKAllowedSharingOptions(
+                allowedParticipantPermissionOptions: .readWrite,
+                allowedParticipantAccessOptions: .specifiedRecipientsOnly
+            )
+            return .prepareShare(container: CKContainer(identifier: invite.containerID), allowedSharingOptions: options) {
+                try await FamilyInvite.makeShare(invite.familyID)
+            }
+        }
+    }
+
+    /// Creates the family's share (or returns the existing one) on the main
+    /// actor, where the view context lives.
+    @MainActor
+    static func makeShare(_ id: NSManagedObjectID) async throws -> CKShare {
+        let persistence = Persistence.shared
+        do {
+            guard let family = try persistence.context.existingObject(with: id) as? Family else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let (share, _) = try await persistence.share(family)
+            return share
+        } catch {
+            SyncLog.shared.add("Create invite", ok: false, error: error)
+            throw error
         }
     }
 }
