@@ -52,16 +52,28 @@ final class SyncLog: ObservableObject {
         }
     }
 
-    func add(_ title: String, ok: Bool, error: Error? = nil) {
-        let detail: String
-        if let ck = error as? CKError {
-            detail = "CKError \(ck.code.rawValue): \(ck.localizedDescription)"
-        } else if let error {
-            let ns = error as NSError
-            detail = "\(ns.domain) \(ns.code): \(ns.localizedDescription)"
-        } else {
-            detail = ok ? "OK" : "Failed"
+    /// Domain, code, reason and any underlying errors, so wrapper errors like
+    /// Core Data's 134060 show their real cause.
+    static func describe(_ e: NSError, depth: Int = 0) -> String {
+        var lines = ["\(e.domain) \(e.code): \(e.localizedDescription)"]
+        if let reason = e.localizedFailureReason { lines.append("reason: \(reason)") }
+        for (key, value) in e.userInfo where key != NSUnderlyingErrorKey && key != NSLocalizedDescriptionKey {
+            if let s = value as? String { lines.append("\(key): \(s)") }
         }
+        if depth < 3 {
+            var underlying: [NSError] = []
+            if let u = e.userInfo[NSUnderlyingErrorKey] as? NSError { underlying.append(u) }
+            if let many = e.userInfo["NSMultipleUnderlyingErrorsKey"] as? [NSError] { underlying += many }
+            if let partial = e.userInfo[CKPartialErrorsByItemIDKey] as? [AnyHashable: NSError] {
+                underlying += partial.values.prefix(3)
+            }
+            for u in underlying { lines.append("↳ " + describe(u, depth: depth + 1)) }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    func add(_ title: String, ok: Bool, error: Error? = nil) {
+        let detail = error.map { String(SyncLog.describe($0 as NSError).prefix(1500)) } ?? (ok ? "OK" : "Failed")
         let entry = Entry(date: Date(), title: title, detail: detail, ok: ok)
         if Thread.isMainThread {
             entries = Array(([entry] + entries).prefix(30))
