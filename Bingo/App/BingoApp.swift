@@ -29,6 +29,8 @@ struct BingoApp: App {
 }
 
 struct RootView: View {
+    @AppStorage(OnboardingView.doneKey) private var onboarded = false
+
     var body: some View {
         TabView {
             HomeView()
@@ -39,6 +41,9 @@ struct RootView: View {
                 .tabItem { Label("Family", systemImage: "person.3.fill") }
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
+        }
+        .fullScreenCover(isPresented: Binding(get: { !onboarded }, set: { onboarded = !$0 })) {
+            OnboardingView()
         }
     }
 }
