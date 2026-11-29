@@ -32,7 +32,7 @@ struct ShareCardView: View {
             .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .environment(\.colorScheme, .light)
             Spacer(minLength: 0)
-            Text("Made with Goal Bingo")
+            Text("Made with Bucket List Bingo")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.7))
         }

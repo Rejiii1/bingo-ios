@@ -284,6 +284,6 @@ struct StartCardView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(24)
-        .navigationTitle("Goal Bingo")
+        .navigationTitle("Bucket List Bingo")
     }
 }

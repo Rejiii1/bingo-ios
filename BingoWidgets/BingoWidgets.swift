@@ -70,7 +70,7 @@ struct CardWidgetView: View {
                 Image(systemName: "square.grid.3x3.fill")
                     .font(.title)
                     .foregroundStyle(Theme.purple)
-                Text("Start your card in Goal Bingo")
+                Text("Start your card in Bucket List Bingo")
                     .font(.caption.weight(.semibold))
                     .multilineTextAlignment(.center)
             }
@@ -171,10 +171,10 @@ struct ProgressWidgetView: View {
             }
             .gaugeStyle(.accessoryCircularCapacity)
         case .accessoryInline:
-            Text(snapshot == nil ? "Goal Bingo" : "\(stats.completed)/\(stats.total) goals done")
+            Text(snapshot == nil ? "Bucket List Bingo" : "\(stats.completed)/\(stats.total) goals done")
         default:
             VStack(alignment: .leading, spacing: 2) {
-                Text(snapshot?.title ?? "Goal Bingo")
+                Text(snapshot?.title ?? "Bucket List Bingo")
                     .font(.headline)
                     .widgetAccentable()
                 Text(snapshot == nil ? "Start your card" : "\(stats.completed) of \(stats.total) done")

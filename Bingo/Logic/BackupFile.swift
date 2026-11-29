@@ -45,8 +45,8 @@ struct BackupFile: Codable, Equatable {
         var errorDescription: String? {
             switch self {
             case .tooLarge: "That file is too large to import."
-            case .unreadable: "That file isn't a Goal Bingo backup."
-            case .wrongFormat: "That file isn't a Goal Bingo backup."
+            case .unreadable: "That file isn't a Bucket List Bingo backup."
+            case .wrongFormat: "That file isn't a Bucket List Bingo backup."
             case .newerVersion: "This backup was made by a newer version of the app. Update the app and try again."
             }
         }
