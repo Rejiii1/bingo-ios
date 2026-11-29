@@ -7,7 +7,7 @@ Everything that builds and signs runs on GitHub's macOS runners, so no Mac is re
 1. **Bundle ID.** Pick a reverse-DNS prefix you own (for example `com.yourname`). Register the
    explicit App ID `<prefix>.goalbingo` at developer.apple.com → Identifiers, with the
    **iCloud** capability (CloudKit) and **Push Notifications** enabled.
-2. **iCloud container.** Identifiers → iCloud Containers → **+** → `iCloud.<prefix>.goalbingo`,
+2. **iCloud container.** Identifiers → iCloud Containers → **+** → `iCloud.<prefix>.bucketlistbingo`,
    then assign it to the App ID's iCloud capability.
    Also register the App Group `group.<prefix>.goalbingo`, enable **App Groups** on the App ID and
    on a second explicit App ID `<prefix>.goalbingo.widgets` (the widget extension), and assign the

@@ -39,7 +39,7 @@ jobs:
           BUNDLE_ID_PREFIX: ${{ vars.BUNDLE_ID_PREFIX }}
           MODE: ${{ inputs.mode }}
         run: |
-          container="iCloud.${BUNDLE_ID_PREFIX}.goalbingo"
+          container="iCloud.${BUNDLE_ID_PREFIX}.bucketlistbingo"
           cmd=validate-schema
           [ "$MODE" = "import" ] && cmd=import-schema
           xcrun cktool "$cmd" \
