@@ -32,6 +32,14 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        ArchiveView()
+                    } label: {
+                        Label("Past cards", systemImage: "archivebox")
+                    }
+                }
+
+                Section {
                     Label(syncTitle, systemImage: syncSymbol)
                     if persistence.mode == .iCloud {
                         NavigationLink("Sync details") { SyncDetailsView() }
