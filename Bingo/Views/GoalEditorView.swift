@@ -20,6 +20,7 @@ struct GoalEditorView: View {
                     ContentUnavailableView("Empty square", systemImage: "square.dashed")
                 }
             }
+            .pageBackground()
             .navigationTitle(editable ? "Square \(square + 1)" : board.displayTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -80,11 +81,9 @@ private struct GoalForm: View {
             }
 
             Section("Status") {
-                Picker("Status", selection: $goal.status) {
-                    ForEach(GoalStatus.allCases) { s in Text(s.label).tag(s) }
-                }
-                .pickerStyle(.segmented)
-                .disabled(!editable || goal.isEmpty)
+                StatusPicker(status: $goal.status)
+                    .disabled(!editable || goal.isEmpty)
+                    .opacity(!editable || goal.isEmpty ? 0.5 : 1)
                 if let done = goal.completedAt {
                     LabeledContent("Finished", value: done.formatted(date: .abbreviated, time: .omitted))
                 }
@@ -388,6 +387,7 @@ struct AddEntryView: View {
                     }
                 }
             }
+            .pageBackground()
             .navigationTitle("Add progress")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -445,5 +445,42 @@ struct IdeasView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
         }
+    }
+}
+
+/// Four colored status buttons, like the web app's status chips.
+struct StatusPicker: View {
+    @Binding var status: GoalStatus
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(GoalStatus.allCases) { s in
+                let selected = status == s
+                let color = Theme.color(for: s)
+                Button {
+                    withAnimation(.spring(duration: 0.25)) { status = s }
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: s == .notStarted ? "circle" : (s == .completed ? "checkmark" : (s == .inProgress ? "clock" : "xmark")))
+                            .font(.system(size: 14, weight: .bold))
+                        Text(s.label)
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .foregroundStyle(selected ? Color.white : color)
+                    .background(selected ? AnyShapeStyle(color.gradient) : AnyShapeStyle(color.opacity(0.1)),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(selected ? Color.clear : color.opacity(0.35), lineWidth: 1))
+                    .scaleEffect(selected ? 1.03 : 1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: status)
     }
 }

@@ -40,6 +40,7 @@ struct SyncDetailsView: View {
                 Text("Shows only what happened, never your goals or photos. Long-press an error to copy it.")
             }
         }
+        .pageBackground()
         .navigationTitle("Sync details")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

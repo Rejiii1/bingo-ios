@@ -51,6 +51,7 @@ struct FamilyTab: View {
                     NoFamilyView(current: BoardStore.current(in: Array(boards), owner: identity.owner))
                 }
             }
+            .pageBackground()
             .navigationTitle(families.count == 1 ? families[0].displayName : "Family")
             .confirmationDialog("Delete this family?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
                 Button("Delete family", role: .destructive) {
@@ -76,36 +77,53 @@ private struct NoFamilyView: View {
     @State private var name = ""
 
     var body: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            Image(systemName: "person.3.fill")
-                .font(.system(size: 56))
-                .foregroundStyle(Theme.purple.gradient)
-            Text("Play together")
-                .font(.title.bold())
-            Text("Make a family, invite people through Messages, and see each other's cards. Everyone keeps their own card and can cheer on the others.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-            Spacer()
-            if persistence.canShare {
-                Button {
-                    naming = true
-                } label: {
-                    Text("Create a family").frame(maxWidth: .infinity)
+        ScrollView {
+            VStack(spacing: 18) {
+                ZStack {
+                    Theme.brand
+                    FloatingBalls()
+                    VStack(spacing: 10) {
+                        Image(systemName: "person.3.fill")
+                            .font(.system(size: 44, weight: .semibold))
+                        Text("Play together")
+                            .font(.system(size: 28, weight: .heavy, design: .rounded))
+                        Text("See each other's cards, cheer with reactions, and race to bingo.")
+                            .font(.subheadline)
+                            .multilineTextAlignment(.center)
+                            .opacity(0.9)
+                            .padding(.horizontal, 24)
+                    }
+                    .foregroundStyle(Color.white)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                Text("Got an invite? Open the link in Messages and it shows up here.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            } else {
-                Label("Sign in to iCloud in the Settings app to share with family.", systemImage: "icloud.slash")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                .frame(height: 280)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+
+                Card(title: "How it works", symbol: "sparkles") {
+                    step(1, "Create a family", "Your current card joins it.")
+                    step(2, "Invite through Messages", "Each person needs their own Apple Account.")
+                    step(3, "Everyone adds their card", "You only edit your own; everyone can react.")
+                }
+
+                if persistence.canShare {
+                    Button {
+                        naming = true
+                    } label: {
+                        Label("Create a family", systemImage: "plus.circle.fill")
+                    }
+                    .buttonStyle(BrandButtonStyle())
+                    Text("Got an invite? Don't create a family. Just open the link in Messages and it shows up here.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.inkSoft)
+                        .multilineTextAlignment(.center)
+                } else {
+                    Label("Sign in to iCloud in the Settings app to share with family.", systemImage: "icloud.slash")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.inkSoft)
+                }
             }
+            .padding()
         }
-        .padding(24)
+        .background(Theme.page.ignoresSafeArea())
         .alert("Name your family", isPresented: $naming) {
             TextField("The Bingo Crew", text: $name)
             Button("Create") {
@@ -115,6 +133,20 @@ private struct NoFamilyView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Your current card joins the family.")
+        }
+    }
+
+    private func step(_ n: Int, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(n)")
+                .font(.system(size: 14, weight: .heavy, design: .rounded))
+                .foregroundStyle(Color.white)
+                .frame(width: 26, height: 26)
+                .background(Theme.brandFlat, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(detail).font(.caption).foregroundStyle(Theme.inkSoft)
+            }
         }
     }
 }
@@ -214,6 +246,7 @@ struct FamilyView: View {
                 Text("Invites go through Messages or Mail. Everyone needs an Apple Account with iCloud. Cards and photos are stored in the family creator's iCloud.")
             }
         }
+        .pageBackground()
         .alert("Rename family", isPresented: $renaming) {
             TextField("Family name", text: $newName)
             Button("Save") { BoardStore.rename(family, to: newName, in: persistence.context) }

@@ -129,6 +129,7 @@ struct SettingsView: View {
                     Button("Delete all my cards", role: .destructive) { confirmDeleteAll = true }
                 }
             }
+            .pageBackground()
             .navigationTitle("Settings")
             .onAppear { nameText = identity.displayName }
             .onDisappear(perform: saveName)

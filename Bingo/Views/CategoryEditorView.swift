@@ -48,6 +48,7 @@ struct CategoryEditorView: View {
                     .foregroundStyle(total > BingoRules.squareCount ? Theme.red : .secondary)
             }
         }
+        .pageBackground()
         .navigationTitle("Categories")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { EditButton() }

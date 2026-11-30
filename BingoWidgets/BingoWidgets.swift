@@ -137,7 +137,7 @@ struct CardWidgetView: View {
                     GridRow {
                         ForEach(0..<BingoRules.size, id: \.self) { c in
                             let i = r * BingoRules.size + c
-                            SquareView(state: s.squares[i], winning: winning.contains(i))
+                            SquareView(state: s.squares[i], winning: winning.contains(i), compact: true)
                         }
                     }
                 }

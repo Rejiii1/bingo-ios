@@ -11,6 +11,17 @@ struct BingoApp: App {
     @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
     private let persistence = Persistence.shared
 
+    init() {
+        // Rounded, heavy navigation titles to match the app's look.
+        func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
+            let base = UIFont.systemFont(ofSize: size, weight: weight)
+            guard let d = base.fontDescriptor.withDesign(.rounded) else { return base }
+            return UIFont(descriptor: d, size: size)
+        }
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: rounded(34, .heavy)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: rounded(17, .bold)]
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
