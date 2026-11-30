@@ -20,6 +20,10 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         pause()
         snap("\(appearance)-2-home-scrolled")
+        app.swipeUp()
+        app.swipeUp()
+        pause()
+        snap("\(appearance)-2b-home-bottom")
 
         app.tabBars.buttons["My Card"].tap()
         pause()
@@ -30,7 +34,9 @@ final class ScreenshotTests: XCTestCase {
             square.tap()
             pause()
             snap("\(appearance)-4-goal")
-            if app.buttons["Done"].exists { app.buttons["Done"].tap() }
+            let done = app.navigationBars.buttons["Done"]
+            if done.exists { done.tap() } else { app.swipeDown(velocity: .fast) }
+            pause()
         }
 
         app.tabBars.buttons["Family"].tap()

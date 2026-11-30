@@ -85,7 +85,7 @@ struct HomeView: View {
                                    done: summary.completed, total: summary.total, active: summary.inProgress,
                                    lines: summary.lines)
                         if !summary.photos.isEmpty { PhotosCard(photos: summary.photos) { viewing = $0 } }
-                        ActivityCard(items: summary.activity)
+                        ActivityCard(items: Array(summary.activity.prefix(5)), more: summary.activity.count > 5 ? summary.activity : nil)
                         if summary.total > 0 { CategoryProgressView(stats: summary.combined) }
                         if shown.count > 1 { MembersCard(boards: shown, isMine: identity.isMine, canEdit: identity.canEdit) }
                     }
@@ -94,6 +94,10 @@ struct HomeView: View {
             }
             .background(Theme.page.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                // Keeps scrolled content from showing through the status bar.
+                Color.clear.frame(height: 0).background(.bar, ignoresSafeAreaEdges: .top)
+            }
             .sheet(item: $viewing) { pic in PhotoPager(photos: [pic.photo ?? pic.thumbnail].compactMap { $0 }) }
         }
     }
@@ -158,7 +162,7 @@ struct FamilySummary {
         }
         combined.total = total
         combined.completed = completed
-        photos = allPictures.filter { $0.0.thumbnail != nil }.sorted { $0.1 > $1.1 }.prefix(12).map { $0.0 }
+        photos = allPictures.filter { $0.0.thumbnail != nil }.sorted { $0.1 > $1.1 }.prefix(8).map { $0.0 }
         activity = Array(activity.sorted { $0.date > $1.date }.prefix(30))
     }
 }
@@ -255,6 +259,7 @@ private struct PhotosCard: View {
 
 private struct ActivityCard: View {
     let items: [FamilySummary.Activity]
+    var more: [FamilySummary.Activity]? = nil
 
     var body: some View {
         Card(title: "Activity", symbol: "bolt.heart.fill", tint: Theme.red) {
@@ -305,6 +310,24 @@ private struct ActivityCard: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                     }
+                }
+            }
+            if let more {
+                NavigationLink {
+                    ScrollView {
+                        ActivityCard(items: more).padding()
+                    }
+                    .background(Theme.page.ignoresSafeArea())
+                    .navigationTitle("Activity")
+                } label: {
+                    HStack {
+                        Text("See all activity")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.purple)
+                    .padding(.top, 4)
                 }
             }
         }

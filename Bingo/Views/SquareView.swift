@@ -29,12 +29,15 @@ struct SquareView: View {
                         .tracking(0.4)
                         .foregroundStyle(Theme.color(for: state.category))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Text(state.title)
                         .font(.system(size: compact ? 8 : 12, weight: .medium))
                         .foregroundStyle(Theme.squareText(for: state.status))
                         .strikethrough(state.status == .failed)
                         .lineLimit(compact ? 3 : 4)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.6)
+                        .allowsTightening(true)
+                        .fixedSize(horizontal: false, vertical: false)
                     Spacer(minLength: 0)
                     HStack(spacing: 2) {
                         if photoCount > 0 && !compact {
