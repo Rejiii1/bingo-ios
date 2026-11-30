@@ -27,7 +27,7 @@ enum BoardStore {
 
     /// The card shown on the main tab: my newest one that isn't archived.
     static func current(in boards: [Board], owner: Owner) -> Board? {
-        boards.filter { !$0.isArchived && $0.ownerID == owner.id && !$0.isManaged }
+        boards.filter { !$0.isArchived && $0.ownerID == owner.id && !$0.isManaged && !$0.isMirror }
             .max { ($0.year, $0.created) < ($1.year, $1.created) }
     }
 
@@ -157,11 +157,20 @@ enum BoardStore {
     static func rollOver(_ board: Board, toYear year: Int, carryUnfinished: Bool, owner: Owner, in persistence: Persistence) -> Board {
         let squares = carryUnfinished ? YearRollover.carryOver(board.snapshot) : nil
         board.archivedAt = Date()
-        return createBoard(year: year, owner: owner, from: squares, family: board.family,
-                           forName: board.forName, in: persistence)
+        let next = createBoard(year: year, owner: owner, from: squares, family: board.family,
+                               forName: board.forName, in: persistence)
+        // Follow the old card into every other group it was shown in.
+        for m in mirrors(of: board, in: persistence.context) {
+            if let family = m.family { addMirror(of: next, to: family, in: persistence) }
+        }
+        syncMirrors(of: board, in: persistence)
+        return next
     }
 
     static func delete(_ object: NSManagedObject, in context: NSManagedObjectContext) {
+        if let board = object as? Board, !board.isMirror {
+            for m in mirrors(of: board, in: context) { context.delete(m) }
+        }
         context.delete(object)
         save(context)
     }
@@ -255,7 +264,11 @@ enum BoardStore {
 
     /// Takes my card back out of a family, as a private solo card.
     @discardableResult
-    static func leave(_ board: Board, in persistence: Persistence) -> Board {
+    static func leave(_ board: Board, in persistence: Persistence) -> Board? {
+        if board.isMirror {
+            delete(board, in: persistence.context)
+            return nil
+        }
         if persistence.store(of: board) == persistence.privateStore {
             board.family = nil
             save(persistence.context)
@@ -269,7 +282,7 @@ enum BoardStore {
 
     private static func deepCopy(_ board: Board, into store: NSPersistentStore?, in context: NSManagedObjectContext) -> Board {
         let b: Board = insert("Board", near: store, in: context)
-        b.uuid = UUID()
+        b.uuid = board.uuid ?? UUID()
         b.year = board.year
         b.title = board.title
         b.createdAt = board.createdAt
@@ -279,6 +292,7 @@ enum BoardStore {
         b.avatar = board.avatar
         b.avatarColor = board.avatarColor
         b.forName = board.forName
+        b.mirrorOf = board.mirrorOf
         for g in board.goals ?? [] {
             let ng: Goal = insert("Goal", near: store, in: context)
             ng.uuid = UUID()
@@ -292,7 +306,7 @@ enum BoardStore {
             ng.board = b
             for e in g.entries ?? [] {
                 let ne: LogEntry = insert("LogEntry", near: store, in: context)
-                ne.uuid = UUID()
+                ne.uuid = e.uuid ?? UUID()
                 ne.note = e.note
                 ne.timestamp = e.timestamp
                 ne.photo = e.photo
@@ -311,6 +325,105 @@ enum BoardStore {
         return b
     }
 
+    // MARK: One card in several groups
+
+    static func mirrors(of source: Board, in context: NSManagedObjectContext) -> [Board] {
+        guard let id = source.uuid?.uuidString else { return [] }
+        return fetch("Board", NSPredicate(format: "mirrorOf == %@", id), in: context)
+    }
+
+    /// Shows my card in another group as a read-only copy that follows the original.
+    @discardableResult
+    static func addMirror(of source: Board, to family: Family, in persistence: Persistence) -> Board {
+        let copy = deepCopy(source, into: persistence.store(of: family), in: persistence.context)
+        copy.uuid = UUID()
+        copy.mirrorOf = source.uuid?.uuidString
+        copy.family = family
+        save(persistence.context)
+        return copy
+    }
+
+    /// Brings every copy of this card up to date with it. Only the owner's
+    /// device does this; copies are never edited directly.
+    static func syncMirrors(of source: Board, in persistence: Persistence) {
+        guard !source.isMirror else { return }
+        let list = mirrors(of: source, in: persistence.context)
+        guard !list.isEmpty else { return }
+        for m in list { syncMirror(m, from: source, in: persistence) }
+        save(persistence.context)
+    }
+
+    static func syncAllMirrors(_ owner: Owner, in persistence: Persistence) {
+        for b in allBoards(persistence.context) where b.ownerID == owner.id && !b.isMirror {
+            syncMirrors(of: b, in: persistence)
+        }
+    }
+
+    private static func syncMirror(_ m: Board, from s: Board, in persistence: Persistence) {
+        func set<T: Equatable>(_ current: T, _ new: T, _ apply: () -> Void) { if current != new { apply() } }
+        set(m.year, s.year) { m.year = s.year }
+        set(m.title, s.title) { m.title = s.title }
+        set(m.archivedAt, s.archivedAt) { m.archivedAt = s.archivedAt }
+        set(m.ownerName, s.ownerName) { m.ownerName = s.ownerName }
+        set(m.avatar, s.avatar) { m.avatar = s.avatar }
+        set(m.avatarColor, s.avatarColor) { m.avatarColor = s.avatarColor }
+        set(m.forName, s.forName) { m.forName = s.forName }
+
+        let store = persistence.store(of: m)
+        let context = persistence.context
+        let source = s.squares
+        let mirror = m.squares
+        for i in 0..<BingoRules.squareCount {
+            guard let sg = source[i] else {
+                if let mg = mirror[i], !mg.isEmpty {
+                    for e in mg.entries ?? [] { context.delete(e) }
+                    mg.title = ""
+                    mg.statusRaw = GoalStatus.notStarted.rawValue
+                }
+                continue
+            }
+            let mg: Goal = mirror[i] ?? {
+                let g: Goal = insert("Goal", near: store, in: context)
+                g.uuid = UUID()
+                g.square = Int64(i)
+                g.board = m
+                return g
+            }()
+            set(mg.title, sg.title) { mg.title = sg.title }
+            set(mg.notes, sg.notes) { mg.notes = sg.notes }
+            set(mg.categoryRaw, sg.categoryRaw) { mg.categoryRaw = sg.categoryRaw }
+            set(mg.statusRaw, sg.statusRaw) { mg.statusRaw = sg.statusRaw }
+            set(mg.completedAt, sg.completedAt) { mg.completedAt = sg.completedAt }
+            set(mg.updatedAt, sg.updatedAt) { mg.updatedAt = sg.updatedAt }
+
+            var existing: [UUID: LogEntry] = [:]
+            for e in mg.entries ?? [] { if let id = e.uuid { existing[id] = e } }
+            for e in sg.entries ?? [] {
+                guard let id = e.uuid else { continue }
+                if let me = existing.removeValue(forKey: id) {
+                    set(me.note, e.note) { me.note = e.note }
+                    continue
+                }
+                let ne: LogEntry = insert("LogEntry", near: store, in: context)
+                ne.uuid = id
+                ne.note = e.note
+                ne.timestamp = e.timestamp
+                ne.photo = e.photo
+                ne.thumbnail = e.thumbnail
+                ne.goal = mg
+                for p in e.photos ?? [] {
+                    let np: EntryPhoto = insert("EntryPhoto", near: store, in: context)
+                    np.uuid = UUID()
+                    np.photo = p.photo
+                    np.thumbnail = p.thumbnail
+                    np.order = p.order
+                    np.entry = ne
+                }
+            }
+            for leftover in existing.values { context.delete(leftover) }
+        }
+    }
+
     static func save(_ context: NSManagedObjectContext) {
         guard context.hasChanges else { return }
         try? context.save()
@@ -320,7 +433,7 @@ enum BoardStore {
 
     /// Exports my cards only; other family members' cards are theirs.
     static func exportFile(_ owner: Owner, in context: NSManagedObjectContext) throws -> Data {
-        let boards = myBoards(owner, in: context).map { b in
+        let boards = myBoards(owner, in: context).filter { !$0.isMirror }.map { b in
             BackupFile.BoardDTO(
                 id: b.uuid ?? UUID(), year: b.yearValue, title: b.title ?? "", createdAt: b.created,
                 archivedAt: b.archivedAt,

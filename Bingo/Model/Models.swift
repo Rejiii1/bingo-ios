@@ -38,6 +38,9 @@ final class Board: NSManagedObject {
     /// Set when this is a card someone keeps for a family member without a
     /// phone (a child, say): the name shown on it. Empty for a person's own card.
     @NSManaged var forName: String?
+    /// Set on a copy of someone's card shown in a second group: the uuid of
+    /// the card it mirrors. The owner's device keeps the copy in step.
+    @NSManaged var mirrorOf: String?
     @NSManaged var goals: Set<Goal>?
     @NSManaged var family: Family?
 
@@ -46,6 +49,7 @@ final class Board: NSManagedObject {
     var created: Date { createdAt ?? .distantPast }
     var displayTitle: String { (title ?? "").isEmpty ? "\(year) Bingo" : (title ?? "") }
     var isManaged: Bool { !(forName ?? "").isEmpty }
+    var isMirror: Bool { !(mirrorOf ?? "").isEmpty }
     var ownerDisplayName: String {
         if isManaged { return forName ?? "" }
         return (ownerName ?? "").isEmpty ? "Someone" : (ownerName ?? "")
@@ -266,6 +270,7 @@ enum CoreDataModel {
             attr("avatar", .binaryDataAttributeType, external: true),
             attr("avatarColor", .stringAttributeType, default: ""),
             attr("forName", .stringAttributeType, default: ""),
+            attr("mirrorOf", .stringAttributeType, default: ""),
         ])
         let goal = entity("Goal", Goal.self, [
             attr("uuid", .UUIDAttributeType),

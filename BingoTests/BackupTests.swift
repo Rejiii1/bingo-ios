@@ -166,7 +166,7 @@ final class StoreTests: XCTestCase {
         BoardStore.saveCategories(Array(cats.dropFirst()), for: family, in: p)
         XCTAssertEqual(family.categoryInfos.count, cats.count - 1)
 
-        let solo = BoardStore.leave(mine, in: p)
+        let solo = try XCTUnwrap(BoardStore.leave(mine, in: p))
         XCTAssertNil(solo.family)
         XCTAssertEqual(family.allBoards.count, 1)
     }
@@ -183,6 +183,35 @@ final class StoreTests: XCTestCase {
         let next = BoardStore.rollOver(kid, toYear: 2028, carryUnfinished: false, owner: me, in: p)
         XCTAssertEqual(next.forName, "Sample Kid", "next year's card is still theirs")
         XCTAssertEqual(next.family, family)
+    }
+
+    func testOneCardInTwoGroups() throws {
+        let p = Persistence(inMemory: true)
+        let mine = BoardStore.createBoard(year: 2027, owner: me, in: p)
+        let family = BoardStore.createFamily(named: "Sample Family", bringing: mine, in: p)
+        let work = BoardStore.createFamily(named: "Sample Coworkers", bringing: nil, in: p)
+        let copy = BoardStore.addMirror(of: mine, to: work, in: p)
+        XCTAssertTrue(copy.isMirror)
+        XCTAssertEqual(copy.family, work)
+        XCTAssertEqual(mine.family, family, "the original stays where it was")
+        XCTAssertEqual(BoardStore.current(in: BoardStore.allBoards(p.context), owner: me), mine, "My Card is the original")
+
+        let goal = BoardStore.goal(at: 5, on: mine, in: p)
+        goal.titleText = "Sample goal"
+        goal.status = .completed
+        BoardStore.addEntry(note: "Did it", to: goal, in: p)
+        BoardStore.syncMirrors(of: mine, in: p)
+        let mirrored = try XCTUnwrap(copy.squares[5])
+        XCTAssertEqual(mirrored.titleText, "Sample goal")
+        XCTAssertEqual(mirrored.status, .completed)
+        XCTAssertEqual(mirrored.sortedEntries.map(\.noteText), ["Did it"])
+
+        BoardStore.toggleReaction("🎉", on: mirrored, by: other, in: p)
+        BoardStore.syncMirrors(of: mine, in: p)
+        XCTAssertEqual(mirrored.allReactions.count, 1, "the group's reactions survive a sync")
+
+        BoardStore.delete(mine, in: p.context)
+        XCTAssertTrue(BoardStore.mirrors(of: mine, in: p.context).isEmpty || copy.isDeleted, "deleting the card removes its copies")
     }
 
     func testReassignOwner() {

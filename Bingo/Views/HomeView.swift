@@ -38,14 +38,31 @@ struct HomeView: View {
         return r
     }
 
-    /// Cards shown here: everyone's current card in my family (or families),
-    /// plus my own current card if it isn't in one.
+    @AppStorage("home.group") private var selectedGroup = ""
+
+    /// Groups I have a card in (my own, a copy of it, or one I keep for someone).
+    private var myGroups: [Family] {
+        var seen = Set<NSManagedObjectID>()
+        return boards.filter { identity.isMine($0) || ($0.isManaged && $0.ownerID == identity.userID) || identity.canEdit($0) }
+            .compactMap(\.family)
+            .filter { seen.insert($0.objectID).inserted }
+            .sorted { $0.displayName < $1.displayName }
+    }
+
+    private var group: Family? {
+        let groups = myGroups
+        return groups.first { $0.uuid?.uuidString == selectedGroup } ?? groups.first
+    }
+
+    /// Cards shown here: everyone's current card in the chosen group, or just
+    /// my own card if I'm not in a group.
     private var shownBoards: [Board] {
         let all = Array(boards)
-        let familyIDs = Set(all.filter { identity.canEdit($0) }.compactMap { $0.family?.objectID })
-        var out = all.filter { b in b.family.map { familyIDs.contains($0.objectID) } ?? false }
-        if let mine = BoardStore.current(in: all, owner: identity.owner), !out.contains(mine) {
-            out.insert(mine, at: 0)
+        var out: [Board]
+        if let group {
+            out = all.filter { $0.family == group }
+        } else {
+            out = BoardStore.current(in: all, owner: identity.owner).map { [$0] } ?? []
         }
         return out.sorted { a, b in
             if identity.isMine(a) != identity.isMine(b) { return identity.isMine(a) }
@@ -56,7 +73,8 @@ struct HomeView: View {
     var body: some View {
         let _ = (goals.count, entries.count, reactions.count)
         let shown = shownBoards
-        let family = shown.first { identity.isMine($0) }?.family
+        let family = group
+        let groups = myGroups
         let summary = FamilySummary(boards: shown)
         NavigationStack {
             ScrollView {
@@ -66,9 +84,29 @@ struct HomeView: View {
                             .font(.system(size: 32, weight: .heavy, design: .rounded))
                             .foregroundStyle(Theme.brand)
                         if let family {
-                            Text(family.displayName)
-                                .font(.headline)
-                                .foregroundStyle(Theme.inkSoft)
+                            if groups.count > 1 {
+                                Menu {
+                                    ForEach(groups, id: \.objectID) { g in
+                                        Button {
+                                            selectedGroup = g.uuid?.uuidString ?? ""
+                                        } label: {
+                                            if g == family { Label(g.displayName, systemImage: "checkmark") } else { Text(g.displayName) }
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(family.displayName)
+                                        Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                                    }
+                                    .font(.headline)
+                                    .foregroundStyle(Theme.inkSoft)
+                                }
+                                .accessibilityLabel("Group: \(family.displayName). Switch group")
+                            } else {
+                                Text(family.displayName)
+                                    .font(.headline)
+                                    .foregroundStyle(Theme.inkSoft)
+                            }
                         }
                     }
                     .padding(.top, 4)

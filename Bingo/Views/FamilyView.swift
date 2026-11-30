@@ -16,6 +16,8 @@ struct FamilyTab: View {
     }
 
     @State private var confirmDelete: Family?
+    @State private var namingGroup = false
+    @State private var newGroupName = ""
 
     var body: some View {
         NavigationStack {
@@ -52,7 +54,28 @@ struct FamilyTab: View {
                 }
             }
             .pageBackground()
-            .navigationTitle(families.count == 1 ? families[0].displayName : "Family")
+            .navigationTitle(families.count == 1 ? families[0].displayName : "Groups")
+            .toolbar {
+                if !families.isEmpty && persistence.canShare {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            newGroupName = ""
+                            namingGroup = true
+                        } label: {
+                            Label("New group", systemImage: "plus")
+                        }
+                    }
+                }
+            }
+            .alert("New group", isPresented: $namingGroup) {
+                TextField("Coworkers, book club…", text: $newGroupName)
+                Button("Create") {
+                    BoardStore.createFamily(named: newGroupName, bringing: nil, in: persistence)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your card can be in more than one group. You'll add it to the new group next.")
+            }
             .confirmationDialog("Delete this family?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
                 Button("Delete family", role: .destructive) {
                     if let family = confirmDelete {
@@ -199,10 +222,16 @@ struct FamilyView: View {
                     Label("Add a card for someone without a phone", systemImage: "person.crop.circle.badge.plus")
                 }
                 if mine == nil, let myCurrent {
+                    let elsewhere = myCurrent.family != nil && myCurrent.family != family
                     Button {
-                        BoardStore.join(myCurrent, to: family, in: persistence)
+                        if elsewhere {
+                            BoardStore.addMirror(of: myCurrent, to: family, in: persistence)
+                        } else {
+                            BoardStore.join(myCurrent, to: family, in: persistence)
+                        }
                     } label: {
-                        Label("Add my \(String(myCurrent.year)) card", systemImage: "plus.circle.fill")
+                        Label(elsewhere ? "Show my \(String(myCurrent.year)) card here too" : "Add my \(String(myCurrent.year)) card",
+                              systemImage: "plus.circle.fill")
                     }
                 } else if mine == nil {
                     Text("Start a card on the My Card tab, then add it here.")
