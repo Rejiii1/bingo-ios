@@ -171,6 +171,20 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(family.allBoards.count, 1)
     }
 
+    func testManagedCardForSomeoneWithoutAPhone() {
+        let p = Persistence(inMemory: true)
+        let mine = BoardStore.createBoard(year: 2027, owner: me, in: p)
+        let family = BoardStore.createFamily(named: "Sample Family", bringing: mine, in: p)
+        let kid = BoardStore.createBoard(year: 2027, owner: me, family: family, forName: "Sample Kid", in: p)
+        XCTAssertTrue(kid.isManaged)
+        XCTAssertEqual(kid.ownerDisplayName, "Sample Kid")
+        XCTAssertNil(kid.avatar)
+        XCTAssertEqual(BoardStore.current(in: BoardStore.allBoards(p.context), owner: me), mine, "my card stays my card")
+        let next = BoardStore.rollOver(kid, toYear: 2028, carryUnfinished: false, owner: me, in: p)
+        XCTAssertEqual(next.forName, "Sample Kid", "next year's card is still theirs")
+        XCTAssertEqual(next.family, family)
+    }
+
     func testReassignOwner() {
         let p = Persistence(inMemory: true)
         let local = Owner(id: "local-sample", name: "Sample Person A")

@@ -29,6 +29,7 @@ DEFINE SCHEMA
         CD_entityName   STRING,
         CD_moveReceipt  BYTES,
         CD_family       STRING,
+        CD_forName      STRING,
         CD_ownerID      STRING,
         CD_ownerName    STRING,
         CD_title        STRING,

@@ -72,7 +72,12 @@ final class Identity: ObservableObject {
     }
     var isResolved: Bool { !userID.hasPrefix("local-") }
 
-    func isMine(_ board: Board) -> Bool { board.ownerID == userID }
+    /// My own card (not one I keep for someone without a phone).
+    func isMine(_ board: Board) -> Bool { board.ownerID == userID && !board.isManaged }
+
+    /// I can edit my own cards, and anyone in the family can edit a card kept
+    /// for someone without a phone.
+    func canEdit(_ board: Board) -> Bool { board.isManaged || board.ownerID == userID }
 
     /// Swaps the local stand-in for the iCloud user ID and re-labels cards made
     /// before it was known.

@@ -207,7 +207,7 @@ struct CardView: View {
                     Button { BoardStore.archive(board, in: persistence.context) } label: {
                         Label("Archive this card", systemImage: "archivebox")
                     }
-                } else if isMine {
+                } else if board.isArchived {
                     Button {
                         BoardStore.unarchive(board, in: persistence.context)
                         dismiss()
