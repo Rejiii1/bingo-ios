@@ -203,8 +203,11 @@ struct SettingsView: View {
         }
     }
 
+    /// Demo screenshots run in memory but should look like a normal iCloud setup.
+    private var shownMode: Persistence.Mode { DemoData.isOn ? .iCloud : persistence.mode }
+
     private var syncTitle: String {
-        switch persistence.mode {
+        switch shownMode {
         case .iCloud: "Syncing with iCloud"
         case .localOnly: "On this iPhone only"
         case .inMemory: "Storage unavailable"
@@ -212,7 +215,7 @@ struct SettingsView: View {
     }
 
     private var syncSymbol: String {
-        switch persistence.mode {
+        switch shownMode {
         case .iCloud: "checkmark.icloud"
         case .localOnly: "iphone"
         case .inMemory: "exclamationmark.triangle"
@@ -220,7 +223,7 @@ struct SettingsView: View {
     }
 
     private var syncDetail: String {
-        switch persistence.mode {
+        switch shownMode {
         case .iCloud: "Your cards and photos sync to your other devices through your own iCloud account."
         case .localOnly: "Sign in to iCloud in the Settings app to sync your cards across devices."
         case .inMemory: "Changes won't be saved. Restart the app, and export a backup if this keeps happening."
