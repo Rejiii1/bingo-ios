@@ -56,11 +56,7 @@ struct HeroBanner: View {
     private var rate: Int { Stats.percent(done, of: total) }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            Theme.brand
-            Circle().fill(Color.white.opacity(0.07)).frame(width: 150, height: 150).offset(x: 230, y: -60)
-            Circle().fill(Color.white.opacity(0.06)).frame(width: 90, height: 90).offset(x: -30, y: 90)
-            VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
                 if let title {
                     Text(title)
                         .font(.headline)
@@ -99,8 +95,17 @@ struct HeroBanner: View {
                     }
                 }
             }
-            .foregroundStyle(.white)
-            .padding(20)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            // Decorative circles sit behind the content and never change its size.
+            ZStack(alignment: .topLeading) {
+                Theme.brand
+                Circle().fill(Color.white.opacity(0.07)).frame(width: 150, height: 150).offset(x: 220, y: -70)
+                Circle().fill(Color.white.opacity(0.06)).frame(width: 90, height: 90).offset(x: -30, y: 70)
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: Theme.purple.opacity(0.25), radius: 16, y: 8)

@@ -12,6 +12,8 @@ struct BingoApp: App {
     private let persistence = Persistence.shared
 
     init() {
+        DemoData.prepareDefaults()
+        DemoData.seed(Persistence.shared)
         // Rounded, heavy navigation titles to match the app's look.
         func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
             let base = UIFont.systemFont(ofSize: size, weight: weight)
