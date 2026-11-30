@@ -140,7 +140,29 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).goalbingo.tests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
+  BingoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: BingoUITests
+    dependencies:
+      - target: Bingo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).goalbingo.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: Bingo
 schemes:
+  Screenshots:
+    build:
+      targets:
+        Bingo: all
+        BingoUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - BingoUITests
   Bingo:
     build:
       targets:

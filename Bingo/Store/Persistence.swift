@@ -26,7 +26,7 @@ final class Persistence {
         let id = Bundle.main.object(forInfoDictionaryKey: "CloudKitContainerIdentifier") as? String
         let validID = (id?.isEmpty == false && id?.contains("$(") == false) ? id : nil
 
-        if inMemory || isTesting {
+        if inMemory || isTesting || DemoData.isOn {
             let c = NSPersistentContainer(name: "Bingo", managedObjectModel: CoreDataModel.model)
             let d = NSPersistentStoreDescription()
             d.type = NSInMemoryStoreType
