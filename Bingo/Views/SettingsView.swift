@@ -107,6 +107,15 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Link(destination: AppLinks.support) {
+                        Label("Help & support", systemImage: "questionmark.circle")
+                    }
+                    Link(destination: AppLinks.privacy) {
+                        Label("Privacy policy", systemImage: "hand.raised")
+                    }
+                }
+
+                Section {
                     LabeledContent("Accounts", value: "None")
                     LabeledContent("Ads and analytics", value: "None")
                     LabeledContent("Version", value: version)
@@ -236,4 +245,9 @@ struct BackupDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
     }
+}
+
+enum AppLinks {
+    static let support = URL(string: "https://rejiii1.github.io/bingo-ios/support.html")!
+    static let privacy = URL(string: "https://rejiii1.github.io/bingo-ios/privacy.html")!
 }
