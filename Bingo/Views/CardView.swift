@@ -292,7 +292,7 @@ struct StartCardView: View {
                     .padding(.horizontal, 12)
                 Spacer()
                 Button {
-                    withAnimation(.spring) { BoardStore.createBoard(year: year, owner: identity.owner, in: persistence) }
+                    withAnimation(.spring) { _ = BoardStore.createBoard(year: year, owner: identity.owner, in: persistence) }
                 } label: {
                     Text("Start my \(String(year)) card")
                         .font(.headline)
