@@ -84,6 +84,15 @@ struct CardView: View {
                                 .padding(14)
                         }
                     }
+                if board.isMirror && identity.userID == board.ownerID {
+                    Label("This is a copy of your card for this group. Edit it on My Card and it updates here.",
+                          systemImage: "rectangle.on.rectangle")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.inkSoft)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
                 VStack(spacing: 10) {
                 LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(0..<BingoRules.squareCount, id: \.self) { i in
@@ -162,6 +171,9 @@ struct CardView: View {
             }
         }
         .sensoryFeedback(.success, trigger: celebration) { _, new in new != .none }
+        .onChange(of: snap) { _, _ in
+            if editable && !board.isMirror { BoardStore.syncMirrors(of: board, in: persistence) }
+        }
         .onChange(of: snap) { old, new in
             guard editable else { return }
             let event = BingoRules.event(from: old, to: new)

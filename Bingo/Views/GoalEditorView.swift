@@ -36,7 +36,10 @@ struct GoalEditorView: View {
             guard goal == nil else { return }
             goal = editable ? BoardStore.goal(at: square, on: board, in: persistence) : board.squares[square]
         }
-        .onDisappear { BoardStore.save(persistence.context) }
+        .onDisappear {
+            BoardStore.save(persistence.context)
+            if editable { BoardStore.syncMirrors(of: board, in: persistence) }
+        }
     }
 }
 
