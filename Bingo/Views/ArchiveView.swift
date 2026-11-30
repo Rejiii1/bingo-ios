@@ -13,7 +13,7 @@ struct ArchiveView: View {
     }
 
     var body: some View {
-        let archived = boards.filter { identity.isMine($0) }
+        let archived = boards.filter { identity.canEdit($0) }
         Group {
                 if archived.isEmpty {
                     ContentUnavailableView(

@@ -42,7 +42,7 @@ struct HomeView: View {
     /// plus my own current card if it isn't in one.
     private var shownBoards: [Board] {
         let all = Array(boards)
-        let familyIDs = Set(all.filter { identity.isMine($0) }.compactMap { $0.family?.objectID })
+        let familyIDs = Set(all.filter { identity.canEdit($0) }.compactMap { $0.family?.objectID })
         var out = all.filter { b in b.family.map { familyIDs.contains($0.objectID) } ?? false }
         if let mine = BoardStore.current(in: all, owner: identity.owner), !out.contains(mine) {
             out.insert(mine, at: 0)
@@ -72,7 +72,7 @@ struct HomeView: View {
                         HeroBanner(label: family == nil ? "complete" : "family", title: family?.displayName ?? "Your year",
                                    done: summary.completed, total: summary.total, active: summary.inProgress,
                                    lines: summary.lines)
-                        if shown.count > 1 { MembersCard(boards: shown, isMine: identity.isMine) }
+                        if shown.count > 1 { MembersCard(boards: shown, isMine: identity.isMine, canEdit: identity.canEdit) }
                         if !summary.photos.isEmpty { PhotosCard(photos: summary.photos) { viewing = $0 } }
                         ActivityCard(items: summary.activity)
                         if summary.total > 0 { CategoryProgressView(stats: summary.combined) }
@@ -154,6 +154,7 @@ struct FamilySummary {
 private struct MembersCard: View {
     let boards: [Board]
     let isMine: (Board) -> Bool
+    let canEdit: (Board) -> Bool
 
     var body: some View {
         let ranked = boards.sorted { Stats.card($0.snapshot).completed > Stats.card($1.snapshot).completed }
@@ -162,7 +163,7 @@ private struct MembersCard: View {
                 ForEach(Array(ranked.enumerated()), id: \.element.objectID) { index, board in
                     let s = Stats.card(board.snapshot)
                     NavigationLink {
-                        CardView(board: board, editable: isMine(board) && !board.isArchived)
+                        CardView(board: board, editable: canEdit(board) && !board.isArchived)
                     } label: {
                         HStack(spacing: 12) {
                             ZStack(alignment: .bottomTrailing) {

@@ -35,6 +35,9 @@ final class Board: NSManagedObject {
     @NSManaged var ownerName: String?
     @NSManaged var avatar: Data?
     @NSManaged var avatarColor: String?
+    /// Set when this is a card someone keeps for a family member without a
+    /// phone (a child, say): the name shown on it. Empty for a person's own card.
+    @NSManaged var forName: String?
     @NSManaged var goals: Set<Goal>?
     @NSManaged var family: Family?
 
@@ -42,7 +45,11 @@ final class Board: NSManagedObject {
     var yearValue: Int { Int(year) }
     var created: Date { createdAt ?? .distantPast }
     var displayTitle: String { (title ?? "").isEmpty ? "\(year) Bingo" : (title ?? "") }
-    var ownerDisplayName: String { (ownerName ?? "").isEmpty ? "Someone" : (ownerName ?? "") }
+    var isManaged: Bool { !(forName ?? "").isEmpty }
+    var ownerDisplayName: String {
+        if isManaged { return forName ?? "" }
+        return (ownerName ?? "").isEmpty ? "Someone" : (ownerName ?? "")
+    }
 
     var categoryInfos: [CategoryInfo] { family?.categoryInfos ?? CategoryInfo.defaults }
     var squares: [Goal?] { Board.squares(from: goals ?? []) }
@@ -258,6 +265,7 @@ enum CoreDataModel {
             attr("ownerName", .stringAttributeType, default: ""),
             attr("avatar", .binaryDataAttributeType, external: true),
             attr("avatarColor", .stringAttributeType, default: ""),
+            attr("forName", .stringAttributeType, default: ""),
         ])
         let goal = entity("Goal", Goal.self, [
             attr("uuid", .UUIDAttributeType),

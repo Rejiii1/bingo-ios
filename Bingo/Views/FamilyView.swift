@@ -163,6 +163,9 @@ struct FamilyView: View {
     @State private var preparing = false
     @State private var renaming = false
     @State private var newName = ""
+    @State private var addingManaged = false
+    @State private var managedName = ""
+    @State private var deletingManaged: Board?
 
     init(family: Family) {
         self.family = family
@@ -179,10 +182,21 @@ struct FamilyView: View {
             Section("Cards") {
                 ForEach(boards, id: \.objectID) { board in
                     NavigationLink {
-                        CardView(board: board, editable: identity.isMine(board))
+                        CardView(board: board, editable: identity.canEdit(board))
                     } label: {
                         MemberRow(board: board, isMine: identity.isMine(board))
                     }
+                    .swipeActions {
+                        if board.isManaged {
+                            Button("Delete", role: .destructive) { deletingManaged = board }
+                        }
+                    }
+                }
+                Button {
+                    managedName = ""
+                    addingManaged = true
+                } label: {
+                    Label("Add a card for someone without a phone", systemImage: "person.crop.circle.badge.plus")
                 }
                 if mine == nil, let myCurrent {
                     Button {
@@ -247,6 +261,28 @@ struct FamilyView: View {
             }
         }
         .pageBackground()
+        .alert("Add a card", isPresented: $addingManaged) {
+            TextField("Their name", text: $managedName)
+            Button("Add") {
+                let name = managedName.trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty else { return }
+                let year = (myCurrent ?? boards.first)?.yearValue ?? YearRollover.suggestedYear()
+                BoardStore.createBoard(year: year, owner: identity.owner, family: family, forName: name, in: persistence)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("For a child or anyone without a phone. Everyone in the family can fill it in and update it.")
+        }
+        .confirmationDialog("Delete \(deletingManaged?.ownerDisplayName ?? "this")'s card?",
+                            isPresented: Binding(get: { deletingManaged != nil }, set: { if !$0 { deletingManaged = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete card", role: .destructive) {
+                if let b = deletingManaged { BoardStore.delete(b, in: persistence.context) }
+                deletingManaged = nil
+            }
+        } message: {
+            Text("This removes the card, its notes and photos for everyone. It can't be undone.")
+        }
         .alert("Rename family", isPresented: $renaming) {
             TextField("Family name", text: $newName)
             Button("Save") { BoardStore.rename(family, to: newName, in: persistence.context) }
@@ -328,7 +364,17 @@ private struct MemberRow: View {
                         .offset(x: 4, y: 4)
                 }
             VStack(alignment: .leading, spacing: 2) {
-                Text(isMine ? "You" : board.ownerDisplayName).font(.headline)
+                HStack(spacing: 6) {
+                    Text(isMine ? "You" : board.ownerDisplayName).font(.headline)
+                    if board.isManaged {
+                        Text("SHARED CARD")
+                            .font(.system(size: 9, weight: .heavy))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .foregroundStyle(Theme.purple)
+                            .background(Theme.purple.opacity(0.12), in: Capsule())
+                    }
+                }
                 Text("\(stats.completed) of \(stats.total) done · \(stats.lines) \(stats.lines == 1 ? "bingo" : "bingos")")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

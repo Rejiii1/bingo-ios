@@ -27,7 +27,7 @@ enum BoardStore {
 
     /// The card shown on the main tab: my newest one that isn't archived.
     static func current(in boards: [Board], owner: Owner) -> Board? {
-        boards.filter { !$0.isArchived && $0.ownerID == owner.id }
+        boards.filter { !$0.isArchived && $0.ownerID == owner.id && !$0.isManaged }
             .max { ($0.year, $0.created) < ($1.year, $1.created) }
     }
 
@@ -43,7 +43,7 @@ enum BoardStore {
 
     @discardableResult
     static func createBoard(year: Int, owner: Owner, from squares: [SquareState]? = nil,
-                            family: Family? = nil, in persistence: Persistence) -> Board {
+                            family: Family? = nil, forName: String? = nil, in persistence: Persistence) -> Board {
         let context = persistence.context
         let store = family.map { persistence.store(of: $0) } ?? persistence.privateStore
         let board: Board = insert("Board", near: store, in: context)
@@ -52,8 +52,10 @@ enum BoardStore {
         board.createdAt = Date()
         board.ownerID = owner.id
         board.ownerName = owner.name
-        board.avatar = owner.avatar
-        board.avatarColor = owner.color
+        let managedName = Clean.text(forName ?? "", max: 40)
+        board.forName = managedName
+        board.avatar = managedName.isEmpty ? owner.avatar : nil
+        board.avatarColor = managedName.isEmpty ? owner.color : ""
         board.family = family
         let seed = squares ?? Array(repeating: SquareState(), count: BingoRules.squareCount)
         for (i, sq) in seed.prefix(BingoRules.squareCount).enumerated() {
@@ -155,7 +157,8 @@ enum BoardStore {
     static func rollOver(_ board: Board, toYear year: Int, carryUnfinished: Bool, owner: Owner, in persistence: Persistence) -> Board {
         let squares = carryUnfinished ? YearRollover.carryOver(board.snapshot) : nil
         board.archivedAt = Date()
-        return createBoard(year: year, owner: owner, from: squares, family: board.family, in: persistence)
+        return createBoard(year: year, owner: owner, from: squares, family: board.family,
+                           forName: board.forName, in: persistence)
     }
 
     static func delete(_ object: NSManagedObject, in context: NSManagedObjectContext) {
@@ -179,13 +182,13 @@ enum BoardStore {
     }
 
     static func rename(_ owner: Owner, in context: NSManagedObjectContext) {
-        for b in myBoards(owner, in: context) where b.ownerName != owner.name { b.ownerName = owner.name }
+        for b in myBoards(owner, in: context) where b.ownerName != owner.name && !b.isManaged { b.ownerName = owner.name }
         save(context)
     }
 
     /// Copies my profile picture and color onto all my cards, so family sees it.
     static func updateProfile(_ owner: Owner, in context: NSManagedObjectContext) {
-        for b in myBoards(owner, in: context) {
+        for b in myBoards(owner, in: context) where !b.isManaged {
             if b.avatar != owner.avatar { b.avatar = owner.avatar }
             if b.avatarColor != owner.color { b.avatarColor = owner.color }
         }
@@ -275,6 +278,7 @@ enum BoardStore {
         b.ownerName = board.ownerName
         b.avatar = board.avatar
         b.avatarColor = board.avatarColor
+        b.forName = board.forName
         for g in board.goals ?? [] {
             let ng: Goal = insert("Goal", near: store, in: context)
             ng.uuid = UUID()
