@@ -39,7 +39,7 @@ struct ShareCardView: View {
         .padding(22)
         .frame(width: 360, height: 640)
         .background(
-            LinearGradient(colors: [Theme.purple, Theme.deep], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Theme.blue, Theme.purple, Theme.indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
         )
     }
 
@@ -105,7 +105,7 @@ struct CelebrationView: View {
             VStack(spacing: 8) {
                 Text(title)
                     .font(.system(size: 64, weight: .black, design: .rounded))
-                    .foregroundStyle(LinearGradient(colors: [Theme.gold, Theme.amber], startPoint: .top, endPoint: .bottom))
+                    .foregroundStyle(Theme.goldShine)
                     .shadow(color: Theme.purple.opacity(0.6), radius: 20)
                 Text(subtitle)
                     .font(.headline)

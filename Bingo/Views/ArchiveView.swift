@@ -31,6 +31,7 @@ struct ArchiveView: View {
                     }
                 }
             }
+        .pageBackground()
         .navigationTitle("Past cards")
     }
 }

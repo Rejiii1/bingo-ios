@@ -47,19 +47,31 @@ struct OnboardingView: View {
                 Text(page < pages.count - 1 ? "Next" : "Get started")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(.plain)
+            .font(.headline)
+            .foregroundStyle(Theme.purple)
+            .padding(.vertical, 16)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
             .padding(.horizontal, 24)
             .padding(.bottom, 12)
 
             if page < pages.count - 1 {
                 Button("Skip") { finish() }
+                    .foregroundStyle(Color.white.opacity(0.85))
                     .padding(.bottom, 16)
             } else {
                 Color.clear.frame(height: 36)
             }
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background {
+            ZStack {
+                Theme.brand
+                FloatingBalls().opacity(0.5)
+            }
+            .ignoresSafeArea()
+        }
+        .environment(\.colorScheme, .dark)
         .onAppear { name = identity.displayName }
     }
 
@@ -68,15 +80,17 @@ struct OnboardingView: View {
             Spacer()
             Image(systemName: p.symbol)
                 .font(.system(size: 72))
-                .foregroundStyle(Theme.purple.gradient)
-                .frame(height: 100)
+                .foregroundStyle(Color.white)
+                .frame(width: 120, height: 120)
+                .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
             Text(p.title)
-                .font(.title.bold())
+                .font(.system(size: 28, weight: .heavy, design: .rounded))
+                .foregroundStyle(Color.white)
                 .multilineTextAlignment(.center)
             Text(p.body)
                 .font(.body)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.white.opacity(0.85))
             if isLast {
                 TextField("Your name (shown to family)", text: $name)
                     .textContentType(.givenName)

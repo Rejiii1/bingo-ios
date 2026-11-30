@@ -69,7 +69,9 @@ struct HomeView: View {
                         )
                         .padding(.top, 40)
                     } else {
-                        ProgressHero(summary: summary, title: family?.displayName ?? "Your year")
+                        HeroBanner(label: family == nil ? "complete" : "family", title: family?.displayName ?? "Your year",
+                                   done: summary.completed, total: summary.total, active: summary.inProgress,
+                                   lines: summary.lines)
                         if shown.count > 1 { MembersCard(boards: shown, isMine: identity.isMine) }
                         if !summary.photos.isEmpty { PhotosCard(photos: summary.photos) { viewing = $0 } }
                         ActivityCard(items: summary.activity)
@@ -78,7 +80,7 @@ struct HomeView: View {
                 }
                 .padding()
             }
-            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            .background(Theme.page.ignoresSafeArea())
             .navigationTitle("Home")
             .sheet(item: $viewing) { pic in PhotoPager(photos: [pic.photo ?? pic.thumbnail].compactMap { $0 }) }
         }
@@ -149,101 +151,92 @@ struct FamilySummary {
     }
 }
 
-private struct ProgressHero: View {
-    let summary: FamilySummary
-    let title: String
-
-    var body: some View {
-        HStack(spacing: 18) {
-            ZStack {
-                Circle().stroke(Theme.purple.opacity(0.15), lineWidth: 12)
-                Circle()
-                    .trim(from: 0, to: CGFloat(summary.rate) / 100)
-                    .stroke(Theme.purple.gradient, style: StrokeStyle(lineWidth: 12, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text("\(summary.rate)%")
-                    .font(.title3.weight(.heavy).monospacedDigit())
-                    .fontDesign(.rounded)
-            }
-            .frame(width: 92, height: 92)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.title3.bold()).lineLimit(1)
-                Label("\(summary.completed) of \(summary.total) goals done", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(Theme.green)
-                Label("\(summary.inProgress) in progress", systemImage: "circle.lefthalf.filled")
-                    .foregroundStyle(Theme.blue)
-                Label("\(summary.lines) \(summary.lines == 1 ? "bingo" : "bingos")", systemImage: "star.fill")
-                    .foregroundStyle(Theme.amber)
-            }
-            .font(.subheadline)
-            Spacer(minLength: 0)
-        }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-}
-
 private struct MembersCard: View {
     let boards: [Board]
     let isMine: (Board) -> Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Everyone").font(.headline)
-            ForEach(boards, id: \.objectID) { board in
-                let s = Stats.card(board.snapshot)
-                NavigationLink {
-                    CardView(board: board, editable: isMine(board) && !board.isArchived)
-                } label: {
-                    HStack(spacing: 12) {
-                        AvatarView(name: board.ownerDisplayName, photo: board.avatar, colorHex: board.avatarColor, size: 40)
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(isMine(board) ? "You" : board.ownerDisplayName).font(.subheadline.weight(.semibold))
-                                Spacer()
-                                Text("\(s.completed)/\(s.total)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                                if s.lines > 0 {
-                                    Text("★\(s.lines)").font(.caption.weight(.bold)).foregroundStyle(Theme.amber)
+        let ranked = boards.sorted { Stats.card($0.snapshot).completed > Stats.card($1.snapshot).completed }
+        Card(title: "Leaderboard", symbol: "trophy.fill", tint: Theme.amber) {
+            VStack(spacing: 14) {
+                ForEach(Array(ranked.enumerated()), id: \.element.objectID) { index, board in
+                    let s = Stats.card(board.snapshot)
+                    NavigationLink {
+                        CardView(board: board, editable: isMine(board) && !board.isArchived)
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack(alignment: .bottomTrailing) {
+                                AvatarView(name: board.ownerDisplayName, photo: board.avatar, colorHex: board.avatarColor, size: 44)
+                                if index == 0 && s.completed > 0 {
+                                    Image(systemName: "crown.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Theme.gold)
+                                        .padding(3)
+                                        .background(Theme.card, in: Circle())
+                                        .offset(x: 4, y: 4)
                                 }
                             }
-                            ProgressView(value: Double(s.completed), total: Double(max(s.total, 1)))
-                                .tint(Theme.purple)
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(isMine(board) ? "You" : board.ownerDisplayName)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.ink)
+                                    if s.lines > 0 {
+                                        Text("\(s.lines)× BINGO")
+                                            .font(.system(size: 9, weight: .heavy))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .foregroundStyle(Theme.navy)
+                                            .background(Theme.goldShine, in: Capsule())
+                                    }
+                                    Spacer()
+                                    Text("\(s.completed)/\(s.total)")
+                                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                                        .foregroundStyle(Theme.inkSoft)
+                                }
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Theme.subtle)
+                                        Capsule().fill(Theme.brandFlat)
+                                            .frame(width: max(6, geo.size.width * CGFloat(s.completed) / CGFloat(max(s.total, 1))))
+                                    }
+                                }
+                                .frame(height: 7)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.inkSoft.opacity(0.6))
                         }
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
 private struct PhotosCard: View {
     let photos: [LogEntry.Picture]
     let onTap: (LogEntry.Picture) -> Void
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Recent photos").font(.headline)
-            LazyVGrid(columns: columns, spacing: 4) {
+        Card(title: "Recent photos", symbol: "photo.on.rectangle.angled") {
+            LazyVGrid(columns: columns, spacing: 6) {
                 ForEach(photos) { entry in
                     if let data = entry.thumbnail, let ui = UIImage(data: data) {
                         Button { onTap(entry) } label: {
                             Color.clear
                                 .aspectRatio(1, contentMode: .fit)
                                 .overlay(Image(uiImage: ui).resizable().scaledToFill())
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SquarePressStyle())
                     }
                 }
             }
         }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -251,47 +244,56 @@ private struct ActivityCard: View {
     let items: [FamilySummary.Activity]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Activity").font(.headline)
+        Card(title: "Activity", symbol: "bolt.heart.fill", tint: Theme.red) {
             if items.isEmpty {
                 Text("Finish a goal or log some progress and it shows up here.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.inkSoft)
             }
-            ForEach(items) { item in
-                HStack(alignment: .top, spacing: 12) {
-                    AvatarView(name: item.who, photo: item.avatar, colorHex: item.avatarColor, size: 32)
-                        .overlay(alignment: .bottomTrailing) {
-                            Image(systemName: item.isCompletion ? "checkmark.seal.fill" : "text.bubble.fill")
-                                .font(.system(size: 13))
-                                .foregroundStyle(item.isCompletion ? Theme.green : Theme.blue)
-                                .background(Circle().fill(Color(.secondarySystemGroupedBackground)))
-                                .offset(x: 4, y: 4)
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(items) { item in
+                    HStack(alignment: .top, spacing: 12) {
+                        AvatarView(name: item.who, photo: item.avatar, colorHex: item.avatarColor, size: 36)
+                            .overlay(alignment: .bottomTrailing) {
+                                StatusBadge(status: item.isCompletion ? .completed : .inProgress, size: 15)
+                                    .overlay(Circle().stroke(Theme.card, lineWidth: 2))
+                                    .offset(x: 4, y: 4)
+                            }
+                        VStack(alignment: .leading, spacing: 4) {
+                            (Text(item.who).bold() + Text(item.isCompletion ? " finished " : " made progress on ") + Text(item.goal).bold())
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.ink)
+                            if !item.note.isEmpty {
+                                Text(item.note)
+                                    .font(.subheadline)
+                                    .foregroundStyle(Theme.inkSoft)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            HStack(spacing: 6) {
+                                Text(item.date.formatted(.relative(presentation: .named)))
+                                if !item.reactions.isEmpty {
+                                    Text(item.reactions.prefix(6).joined())
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(Theme.subtle, in: Capsule())
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(Theme.inkSoft)
                         }
-                    VStack(alignment: .leading, spacing: 3) {
-                        (Text(item.who).bold() + Text(item.isCompletion ? " finished " : " made progress on ") + Text(item.goal).bold())
-                            .font(.subheadline)
-                        if !item.note.isEmpty { Text(item.note).font(.subheadline).foregroundStyle(.secondary) }
-                        HStack(spacing: 6) {
-                            Text(item.date.formatted(.relative(presentation: .named)))
-                            if !item.reactions.isEmpty { Text(item.reactions.joined()) }
+                        Spacer(minLength: 0)
+                        if let data = item.thumbnail, let ui = UIImage(data: data) {
+                            Image(uiImage: ui)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 48, height: 48)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    if let data = item.thumbnail, let ui = UIImage(data: data) {
-                        Image(uiImage: ui)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                 }
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

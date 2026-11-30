@@ -69,38 +69,45 @@ struct CardView: View {
         let winning = BingoRules.winningSquares(snap)
         let oneAway: Set<Int> = editable ? BingoRules.oneAway(snap) : []
         let isMine = identity.isMine(board)
+        let photoCounts = Board.squares(from: goals).map { g in (g?.entries ?? []).reduce(0) { $0 + $1.allPhotos.count } }
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if !isMine {
-                    HStack(spacing: 8) {
-                        board.ownerAvatar
-                        Text("\(board.ownerDisplayName)'s card")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                HeroBanner(label: "complete",
+                           title: isMine ? nil : "\(board.ownerDisplayName)'s card",
+                           done: stats.completed, total: stats.total, active: stats.inProgress,
+                           lines: stats.lines, blackout: stats.blackout)
+                    .overlay(alignment: .topTrailing) {
+                        if !isMine {
+                            AvatarView(name: board.ownerDisplayName, photo: board.avatar, colorHex: board.avatarColor, size: 38)
+                                .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 2))
+                                .padding(14)
+                        }
                     }
-                }
-                StatsHeader(stats: stats)
+                VStack(spacing: 10) {
                 LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(0..<BingoRules.squareCount, id: \.self) { i in
                         Button {
                             editing = SquareRef(square: i)
                         } label: {
-                            SquareView(state: snap[i], winning: winning.contains(i), oneAway: oneAway.contains(i))
+                            SquareView(state: snap[i], winning: winning.contains(i), oneAway: oneAway.contains(i),
+                                       photoCount: photoCounts[i])
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SquarePressStyle())
                         .disabled(!editable && !snap[i].hasGoal)
                     }
                 }
+                }
+                .padding(12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.border, lineWidth: 1))
                 if editable && stats.empty == BingoRules.squareCount {
                     Button {
                         BoardStore.fillWithIdeas(board, in: persistence)
                     } label: {
                         Label("Fill my card with ideas", systemImage: "wand.and.stars")
-                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                    .buttonStyle(BrandButtonStyle())
                     Text("Or tap any square to write your own goal.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -112,7 +119,7 @@ struct CardView: View {
             }
             .padding()
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(Theme.page.ignoresSafeArea())
         .navigationTitle(board.displayTitle)
         .toolbar { toolbar(stats: stats, isMine: isMine) }
         .sheet(item: $editing) { ref in
@@ -217,58 +224,41 @@ struct CardView: View {
     }
 }
 
-struct StatsHeader: View {
-    let stats: CardStats
-
-    var body: some View {
-        HStack(spacing: 12) {
-            stat("\(stats.completed)/\(stats.total)", "done")
-            stat("\(stats.completionRate)%", "complete")
-            stat(stats.blackout ? "ALL" : "\(stats.lines)", stats.lines == 1 ? "bingo" : "bingos", highlight: stats.lines > 0)
-        }
-    }
-
-    private func stat(_ value: String, _ label: String, highlight: Bool = false) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.title2.weight(.heavy).monospacedDigit())
-                .fontDesign(.rounded)
-                .foregroundStyle(highlight ? Theme.amber : .primary)
-            Text(label.uppercased())
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
 struct CategoryProgressView: View {
     let stats: CardStats
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("By category").font(.headline)
-            ForEach(stats.byCategory.values.sorted { $0.info.name < $1.info.name }, id: \.info.id) { p in
-                let cat = p.info
-                Group {
-                    HStack {
-                        Label(cat.name, systemImage: cat.symbol)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.color(for: cat))
-                        Spacer()
-                        Text("\(p.completed)/\(p.total)")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
+        Card(title: "By category", symbol: "chart.bar.fill") {
+            VStack(spacing: 12) {
+                ForEach(stats.byCategory.values.sorted { $0.info.name < $1.info.name }, id: \.info.id) { p in
+                    let cat = p.info
+                    VStack(spacing: 6) {
+                        HStack(spacing: 8) {
+                            Image(systemName: cat.symbol)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Color.white)
+                                .frame(width: 22, height: 22)
+                                .background(Theme.color(for: cat), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            Text(cat.name)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.ink)
+                            Spacer()
+                            Text("\(p.completed)/\(p.total)")
+                                .font(.subheadline.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Theme.subtle)
+                                Capsule().fill(Theme.color(for: cat).gradient)
+                                    .frame(width: max(6, geo.size.width * CGFloat(p.completed) / CGFloat(max(p.total, 1))))
+                            }
+                        }
+                        .frame(height: 7)
                     }
-                    ProgressView(value: Double(p.completed), total: Double(max(p.total, 1)))
-                        .tint(Theme.color(for: cat))
                 }
             }
         }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -279,33 +269,50 @@ struct StartCardView: View {
     var body: some View {
         let year = YearRollover.suggestedYear()
         let thisYear = Calendar.current.component(.year, from: Date())
-        VStack(spacing: 20) {
-            Spacer()
-            Image(systemName: "square.grid.3x3.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(Theme.purple.gradient)
-            Text("Make this year a game")
-                .font(.title.bold())
-                .multilineTextAlignment(.center)
-            Text("Pick 16 goals for the year. Finish four in a row for a bingo. Finish them all for a blackout.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button {
-                BoardStore.createBoard(year: year, owner: identity.owner, in: persistence)
-            } label: {
-                Text("Start my \(String(year)) card").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            if year != thisYear {
-                Button("Start a \(String(thisYear)) card instead") {
-                    BoardStore.createBoard(year: thisYear, owner: identity.owner, in: persistence)
+        ZStack {
+            Theme.brand.ignoresSafeArea()
+            FloatingBalls()
+            VStack(spacing: 18) {
+                Spacer()
+                ZStack {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(Color.white.opacity(0.15))
+                        .frame(width: 112, height: 112)
+                    Image(systemName: "square.grid.3x3.fill")
+                        .font(.system(size: 54, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                }
+                Text("Bucket List Bingo")
+                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color.white)
+                Text("Pick 16 goals for the year. Finish four in a row for a bingo, all sixteen for a blackout.")
+                    .font(.body)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .padding(.horizontal, 12)
+                Spacer()
+                Button {
+                    withAnimation(.spring) { BoardStore.createBoard(year: year, owner: identity.owner, in: persistence) }
+                } label: {
+                    Text("Start my \(String(year)) card")
+                        .font(.headline)
+                        .foregroundStyle(Theme.purple)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+                }
+                if year != thisYear {
+                    Button("Start a \(String(thisYear)) card instead") {
+                        BoardStore.createBoard(year: thisYear, owner: identity.owner, in: persistence)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(0.9))
                 }
             }
+            .padding(24)
         }
-        .padding(24)
-        .navigationTitle("Bucket List Bingo")
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 
@@ -314,30 +321,37 @@ struct MinimumsView: View {
     let minimums: [CategoryRules.Shortfall]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Category minimums").font(.headline)
-                Spacer()
-                let met = minimums.filter(\.met).count
-                Text("\(met)/\(minimums.count) met")
-                    .font(.subheadline)
-                    .foregroundStyle(met == minimums.count ? Theme.green : .secondary)
-            }
-            ForEach(minimums, id: \.category.id) { m in
-                HStack {
-                    Image(systemName: m.met ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(m.met ? Theme.green : .secondary)
-                    Label(m.category.name, systemImage: m.category.symbol)
-                        .foregroundStyle(Theme.color(for: m.category))
-                    Spacer()
-                    Text("\(m.have) of \(m.need)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+        let met = minimums.filter(\.met).count
+        Card(title: "Category minimums", symbol: "checklist", tint: met == minimums.count ? Theme.green : Theme.amber,
+             trailing: "\(met)/\(minimums.count) met") {
+            VStack(spacing: 10) {
+                ForEach(minimums, id: \.category.id) { m in
+                    HStack(spacing: 10) {
+                        Image(systemName: m.met ? "checkmark.circle.fill" : "circle.dashed")
+                            .font(.system(size: 18))
+                            .foregroundStyle(m.met ? Theme.green : Theme.inkSoft)
+                        Text(m.category.name)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.ink)
+                        Spacer()
+                        Text("\(m.have) of \(m.need)")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .foregroundStyle(m.met ? Theme.green : Theme.color(for: m.category))
+                            .background((m.met ? Theme.green : Theme.color(for: m.category)).opacity(0.12), in: Capsule())
+                    }
                 }
-                .font(.subheadline)
             }
         }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// Squares press in slightly, like the web app's active:scale.
+struct SquarePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(duration: 0.18), value: configuration.isPressed)
     }
 }
