@@ -84,32 +84,8 @@ struct CardView: View {
                                 .padding(14)
                         }
                     }
-                if board.isMirror && identity.userID == board.ownerID {
-                    Label("This is a copy of your card for this group. Edit it on My Card and it updates here.",
-                          systemImage: "rectangle.on.rectangle")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.inkSoft)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                VStack(spacing: 10) {
-                LazyVGrid(columns: columns, spacing: 8) {
-                    ForEach(0..<BingoRules.squareCount, id: \.self) { i in
-                        Button {
-                            editing = SquareRef(square: i)
-                        } label: {
-                            SquareView(state: snap[i], winning: winning.contains(i), oneAway: oneAway.contains(i),
-                                       photoCount: photoCounts[i])
-                        }
-                        .buttonStyle(SquarePressStyle())
-                        .disabled(!editable && !snap[i].hasGoal)
-                    }
-                }
-                }
-                .padding(12)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.border, lineWidth: 1))
+                if board.isMirror && identity.userID == board.ownerID { mirrorNote }
+                grid(snap: snap, winning: winning, oneAway: oneAway, photoCounts: photoCounts)
                 if editable && stats.empty == BingoRules.squareCount {
                     Button {
                         BoardStore.fillWithIdeas(board, in: persistence)
@@ -171,11 +147,9 @@ struct CardView: View {
             }
         }
         .sensoryFeedback(.success, trigger: celebration) { _, new in new != .none }
-        .onChange(of: snap) { _, _ in
-            if editable && !board.isMirror { BoardStore.syncMirrors(of: board, in: persistence) }
-        }
         .onChange(of: snap) { old, new in
             guard editable else { return }
+            if !board.isMirror { BoardStore.syncMirrors(of: board, in: persistence) }
             let event = BingoRules.event(from: old, to: new)
             if event != .none { celebration = event }
         }
@@ -195,6 +169,34 @@ struct CardView: View {
             try? await Task.sleep(for: .seconds(1))
             requestReview()
         }
+    }
+
+    private var mirrorNote: some View {
+        Label("This is a copy of your card for this group. Edit it on My Card and it updates here.",
+              systemImage: "rectangle.on.rectangle")
+            .font(.footnote)
+            .foregroundStyle(Theme.inkSoft)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func grid(snap: [SquareState], winning: Set<Int>, oneAway: Set<Int>, photoCounts: [Int]) -> some View {
+        LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(0..<BingoRules.squareCount, id: \.self) { i in
+                Button {
+                    editing = SquareRef(square: i)
+                } label: {
+                    SquareView(state: snap[i], winning: winning.contains(i), oneAway: oneAway.contains(i),
+                               photoCount: photoCounts[i])
+                }
+                .buttonStyle(SquarePressStyle())
+                .disabled(!editable && !snap[i].hasGoal)
+            }
+        }
+        .padding(12)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.border, lineWidth: 1))
     }
 
     @ToolbarContentBuilder
