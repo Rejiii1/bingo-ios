@@ -36,7 +36,7 @@ enum GoalCategory: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .adventure: "Adventure"
         case .health: "Health"
-        case .family: "Family & Friends"
+        case .family: "Family"
         case .learning: "Learning"
         case .home: "Home"
         case .creative: "Creative"
