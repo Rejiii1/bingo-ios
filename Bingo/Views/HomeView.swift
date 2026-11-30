@@ -61,6 +61,18 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Bucket List Bingo")
+                            .font(.system(size: 32, weight: .heavy, design: .rounded))
+                            .foregroundStyle(Theme.brand)
+                        if let family {
+                            Text(family.displayName)
+                                .font(.headline)
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                    .padding(.top, 4)
+                    .accessibilityAddTraits(.isHeader)
                     if shown.isEmpty {
                         ContentUnavailableView(
                             "Nothing here yet",
@@ -69,19 +81,19 @@ struct HomeView: View {
                         )
                         .padding(.top, 40)
                     } else {
-                        HeroBanner(label: family == nil ? "complete" : "family", title: family?.displayName ?? "Your year",
+                        HeroBanner(label: family == nil ? "complete" : "family", title: nil,
                                    done: summary.completed, total: summary.total, active: summary.inProgress,
                                    lines: summary.lines)
-                        if shown.count > 1 { MembersCard(boards: shown, isMine: identity.isMine, canEdit: identity.canEdit) }
                         if !summary.photos.isEmpty { PhotosCard(photos: summary.photos) { viewing = $0 } }
                         ActivityCard(items: summary.activity)
                         if summary.total > 0 { CategoryProgressView(stats: summary.combined) }
+                        if shown.count > 1 { MembersCard(boards: shown, isMine: identity.isMine, canEdit: identity.canEdit) }
                     }
                 }
                 .padding()
             }
             .background(Theme.page.ignoresSafeArea())
-            .navigationTitle("Home")
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $viewing) { pic in PhotoPager(photos: [pic.photo ?? pic.thumbnail].compactMap { $0 }) }
         }
     }
