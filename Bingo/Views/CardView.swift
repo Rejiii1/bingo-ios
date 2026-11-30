@@ -1,4 +1,5 @@
 import CoreData
+import StoreKit
 import SwiftUI
 
 struct CardTab: View {
@@ -43,6 +44,7 @@ struct CardView: View {
 
     @State private var editing: SquareRef?
     @State private var celebration: BingoRules.Event = .none
+    @Environment(\.requestReview) private var requestReview
     @State private var sharing = false
     @State private var confirmRollover = false
     @State private var confirmDelete = false
@@ -146,7 +148,10 @@ struct CardView: View {
         }
         .overlay {
             if celebration != .none {
-                CelebrationView(event: celebration) { withAnimation { celebration = .none } }
+                CelebrationView(event: celebration) {
+                    withAnimation { celebration = .none }
+                    askForRatingOnce()
+                }
             }
         }
         .sensoryFeedback(.success, trigger: celebration) { _, new in new != .none }
@@ -157,6 +162,19 @@ struct CardView: View {
         }
         .onChange(of: WidgetSnapshot(title: board.displayTitle, year: board.yearValue, squares: snap), initial: true) { _, widget in
             if feedsWidget { WidgetSync.update(widget) }
+        }
+    }
+
+    /// Apple's rating prompt, at most once per app version and only right after
+    /// a bingo, when people are happiest. iOS also limits how often it shows.
+    private func askForRatingOnce() {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let key = "review.askedVersion"
+        guard UserDefaults.standard.string(forKey: key) != version else { return }
+        UserDefaults.standard.set(version, forKey: key)
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            requestReview()
         }
     }
 
