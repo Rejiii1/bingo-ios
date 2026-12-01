@@ -1,3 +1,4 @@
+import CloudKit
 import CoreData
 import Foundation
 
@@ -250,7 +251,10 @@ enum BoardStore {
     @discardableResult
     static func join(_ board: Board, to family: Family, in persistence: Persistence) -> Board {
         let target = persistence.store(of: family)
-        if persistence.store(of: board) == target {
+        // With iCloud on, objects already uploaded can't simply be re-pointed at a
+        // shared family (they'd stay in their old zone and split the card across
+        // two zones), so the card is re-created next to the family instead.
+        if persistence.store(of: board) == target && persistence.cloudKit == nil {
             board.family = family
             save(persistence.context)
             return board
@@ -269,7 +273,7 @@ enum BoardStore {
             delete(board, in: persistence.context)
             return nil
         }
-        if persistence.store(of: board) == persistence.privateStore {
+        if persistence.store(of: board) == persistence.privateStore && persistence.cloudKit == nil {
             board.family = nil
             save(persistence.context)
             return board
@@ -304,6 +308,9 @@ enum BoardStore {
             ng.updatedAt = g.updatedAt
             ng.completedAt = g.completedAt
             ng.board = b
+            for r in (g.reactions ?? []) where r.entry == nil {
+                copyReaction(r, to: ng, entry: nil, store: store, in: context)
+            }
             for e in g.entries ?? [] {
                 let ne: LogEntry = insert("LogEntry", near: store, in: context)
                 ne.uuid = e.uuid ?? UUID()
@@ -320,9 +327,57 @@ enum BoardStore {
                     np.order = p.order
                     np.entry = ne
                 }
+                for r in e.reactions ?? [] {
+                    copyReaction(r, to: nil, entry: ne, store: store, in: context)
+                }
             }
         }
         return b
+    }
+
+    private static func copyReaction(_ r: Reaction, to goal: Goal?, entry: LogEntry?, store: NSPersistentStore?,
+                                     in context: NSManagedObjectContext) {
+        let nr: Reaction = insert("Reaction", near: store, in: context)
+        nr.uuid = r.uuid ?? UUID()
+        nr.emoji = r.emoji
+        nr.memberID = r.memberID
+        nr.memberName = r.memberName
+        nr.createdAt = r.createdAt
+        if let entry { nr.entry = entry } else { nr.goal = goal }
+    }
+
+    /// Finds cards whose pieces ended up in different iCloud zones (which stops
+    /// sync with "object graph corruption") and re-creates them in one piece,
+    /// next to their family. Only touches cards in my own (private) store.
+    @discardableResult
+    static func repairZones(in persistence: Persistence) -> Int {
+        guard persistence.cloudKit != nil else { return 0 }
+        let context = persistence.context
+        var fixed = 0
+        for board in allBoards(context) where persistence.store(of: board) == persistence.privateStore {
+            guard let boardZone = persistence.zone(of: board) else { continue }
+            var zones: Set<CKRecordZone.ID> = [boardZone]
+            if let family = board.family, let z = persistence.zone(of: family) { zones.insert(z) }
+            for g in board.goals ?? [] {
+                if let z = persistence.zone(of: g) { zones.insert(z) }
+                for e in g.entries ?? [] {
+                    if let z = persistence.zone(of: e) { zones.insert(z) }
+                    for p in e.photos ?? [] { if let z = persistence.zone(of: p) { zones.insert(z) } }
+                    for r in e.reactions ?? [] { if let z = persistence.zone(of: r) { zones.insert(z) } }
+                }
+                for r in g.reactions ?? [] { if let z = persistence.zone(of: r) { zones.insert(z) } }
+            }
+            guard zones.count > 1 else { continue }
+            let copy = deepCopy(board, into: persistence.store(of: board), in: context)
+            copy.family = board.family
+            context.delete(board)
+            fixed += 1
+        }
+        if fixed > 0 {
+            save(context)
+            SyncLog.shared.add("Repaired \(fixed) card\(fixed == 1 ? "" : "s") split across iCloud zones", ok: true)
+        }
+        return fixed
     }
 
     // MARK: One card in several groups
