@@ -195,6 +195,27 @@ final class Persistence {
         cloudKit.acceptShareInvitations(from: [metadata], into: sharedStore) { _, _ in }
     }
 
+    /// Keeps the invite's title in step with the family's name. Only the
+    /// family's creator can change the share.
+    @MainActor
+    func updateShareTitle(for family: Family) async {
+        guard !isInSharedStore(family), let id = cloudKitContainerID,
+              let share = existingShare(for: family) else { return }
+        let name = family.displayName
+        guard (share[CKShare.SystemFieldKey.title] as? String) != name else { return }
+        share[CKShare.SystemFieldKey.title] = name as CKRecordValue
+        do {
+            let result = try await CKContainer(identifier: id).privateCloudDatabase
+                .modifyRecords(saving: [share], deleting: [], savePolicy: .changedKeys)
+            if case .success(let record) = result.saveResults[share.recordID], let saved = record as? CKShare {
+                persistUpdated(saved, for: family)
+            }
+            SyncLog.shared.add("Invite renamed", ok: true)
+        } catch {
+            SyncLog.shared.add("Invite rename", ok: false, error: error)
+        }
+    }
+
     func persistUpdated(_ share: CKShare, for family: Family) {
         guard let cloudKit, let target = store(of: family) else { return }
         cloudKit.persistUpdatedShare(share, in: target) { _, _ in }

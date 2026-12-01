@@ -314,7 +314,10 @@ struct FamilyView: View {
         }
         .alert("Rename family", isPresented: $renaming) {
             TextField("Family name", text: $newName)
-            Button("Save") { BoardStore.rename(family, to: newName, in: persistence.context) }
+            Button("Save") {
+                BoardStore.rename(family, to: newName, in: persistence.context)
+                Task { await persistence.updateShareTitle(for: family) }
+            }
             Button("Cancel", role: .cancel) {}
         }
         .alert("Couldn't prepare the invite", isPresented: Binding(get: { inviteError != nil }, set: { if !$0 { inviteError = nil } })) {
