@@ -215,6 +215,7 @@ enum BoardStore {
         family.createdAt = Date()
         saveCategories(CategoryInfo.defaults, for: family, in: persistence)
         if let board { join(board, to: family, in: persistence) }
+        markHandled(family)
         return family
     }
 
@@ -378,6 +379,40 @@ enum BoardStore {
             SyncLog.shared.add("Repaired \(fixed) card\(fixed == 1 ? "" : "s") split across iCloud zones", ok: true)
         }
         return fixed
+    }
+
+    // MARK: Joining by default
+
+    private static let handledKey = "autojoin.handledFamilies"
+
+    /// Families I've already been placed in (or chose to leave), so taking my
+    /// card out isn't undone the next time this runs.
+    static func markHandled(_ family: Family) {
+        guard let id = family.uuid?.uuidString else { return }
+        var set = Set(UserDefaults.standard.stringArray(forKey: handledKey) ?? [])
+        set.insert(id)
+        UserDefaults.standard.set(Array(set), forKey: handledKey)
+    }
+
+    /// Puts my current card into every family I'm in that doesn't have it yet,
+    /// once per family: moved there if it's in no family, otherwise shown there
+    /// as a copy.
+    static func autoAddMyCard(_ owner: Owner, in persistence: Persistence) {
+        let context = persistence.context
+        let handled = Set(UserDefaults.standard.stringArray(forKey: handledKey) ?? [])
+        let boards = allBoards(context)
+        for family in families(context) {
+            guard let id = family.uuid?.uuidString, !handled.contains(id) else { continue }
+            let hasMine = boards.contains { $0.family == family && $0.ownerID == owner.id && !$0.isManaged && !$0.isArchived }
+            if !hasMine, let mine = current(in: allBoards(context), owner: owner) {
+                if let home = mine.family, home != family {
+                    addMirror(of: mine, to: family, in: persistence)
+                } else {
+                    join(mine, to: family, in: persistence)
+                }
+            }
+            markHandled(family)
+        }
     }
 
     // MARK: One card in several groups

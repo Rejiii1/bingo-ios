@@ -1,4 +1,5 @@
 import CloudKit
+import Combine
 import CoreData
 import SwiftUI
 import UIKit
@@ -44,6 +45,8 @@ struct BingoApp: App {
 
 struct RootView: View {
     @AppStorage(OnboardingView.doneKey) private var onboarded = false
+    @Environment(\.persistence) private var persistence
+    @EnvironmentObject private var identity: Identity
 
     var body: some View {
         TabView {
@@ -56,6 +59,11 @@ struct RootView: View {
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
+        // A family shared with me arrives through iCloud; put my card in it.
+        .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in
+            BoardStore.autoAddMyCard(identity.owner, in: persistence)
+        }
+        .onAppear { BoardStore.autoAddMyCard(identity.owner, in: persistence) }
         .fullScreenCover(isPresented: Binding(get: { !onboarded }, set: { onboarded = !$0 })) {
             OnboardingView()
         }
