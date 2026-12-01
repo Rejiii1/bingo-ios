@@ -161,6 +161,12 @@ final class Persistence {
         object.objectID.persistentStore ?? privateStore
     }
 
+    /// The iCloud zone an object lives in, once it has been uploaded.
+    func zone(of object: NSManagedObject) -> CKRecordZone.ID? {
+        guard let cloudKit, !object.objectID.isTemporaryID else { return nil }
+        return cloudKit.recordID(for: object.objectID)?.zoneID
+    }
+
     func isInSharedStore(_ object: NSManagedObject) -> Bool {
         guard let sharedStore else { return false }
         return object.objectID.persistentStore == sharedStore
