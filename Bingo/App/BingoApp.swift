@@ -35,7 +35,6 @@ struct BingoApp: App {
                 .task {
                     await identity.resolve(using: persistence)
                     identity.adoptProfile(from: BoardStore.allBoards(persistence.context))
-                    BoardStore.repairZones(in: persistence)
                     BoardStore.syncAllMirrors(identity.owner, in: persistence)
                     FamilyNotifications.shared.start(persistence, identity: identity)
                 }
