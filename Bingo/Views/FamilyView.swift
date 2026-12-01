@@ -282,6 +282,7 @@ struct FamilyView: View {
                 }
                 if let mine {
                     Button("Take my card out of this family", role: .destructive) {
+                        BoardStore.markHandled(family)
                         BoardStore.leave(mine, in: persistence)
                     }
                 }
