@@ -342,6 +342,22 @@ struct PhotoPager: View {
     }
 }
 
+/// A photo waiting to be saved with a progress note.
+private struct DraftPhoto: Identifiable {
+    let id = UUID()
+    let data: Data
+    let preview: UIImage
+
+    /// Nil when the data isn't an image the app can save.
+    init?(_ data: Data) {
+        guard data.count <= Limits.photoInputBytes,
+              let small = ImageTools.jpeg(data, maxPixels: Limits.thumbPixels, quality: 0.7),
+              let preview = UIImage(data: small) else { return nil }
+        self.data = data
+        self.preview = preview
+    }
+}
+
 struct AddEntryView: View {
     @Environment(\.persistence) private var persistence
     @Environment(\.dismiss) private var dismiss
@@ -349,8 +365,12 @@ struct AddEntryView: View {
 
     @State private var note = ""
     @State private var picks: [PhotosPickerItem] = []
-    @State private var photos: [Data] = []
+    @State private var photos: [DraftPhoto] = []
     @State private var loadingPhotos = false
+    @State private var showCamera = false
+    @State private var cameraDenied = false
+    @State private var cameraUnavailable = false
+    @Environment(\.openURL) private var openURL
     @State private var finishes = false
 
     var body: some View {
@@ -361,23 +381,20 @@ struct AddEntryView: View {
                         .lineLimit(3...8)
                 }
                 Section {
-                    PhotosPicker(selection: $picks, maxSelectionCount: Limits.photosPerEntry, matching: .images) {
-                        Label(photos.isEmpty ? "Add photos" : "Change photos (\(photos.count))", systemImage: "photo.on.rectangle")
+                    Group {
+                        Button(action: openCamera) {
+                            Label("Take photo", systemImage: "camera")
+                        }
+                        PhotosPicker(selection: $picks, maxSelectionCount: max(1, photosLeft), matching: .images) {
+                            Label("Choose from library", systemImage: "photo.on.rectangle")
+                        }
                     }
-                    if loadingPhotos {
-                        ProgressView()
-                    } else if !photos.isEmpty {
+                    .disabled(loadingPhotos || photosLeft == 0)
+                    if loadingPhotos || !photos.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
-                                ForEach(Array(photos.enumerated()), id: \.offset) { _, data in
-                                    if let ui = UIImage(data: data) {
-                                        Image(uiImage: ui)
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(width: 90, height: 90)
-                                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    }
-                                }
+                                ForEach(photos) { photo in thumbnail(photo) }
+                                if loadingPhotos { ProgressView().frame(width: 90, height: 90) }
                             }
                         }
                     }
@@ -397,7 +414,7 @@ struct AddEntryView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        BoardStore.addEntry(note: note, photos: photos, to: goal, in: persistence)
+                        BoardStore.addEntry(note: note, photos: photos.map(\.data), to: goal, in: persistence)
                         if finishes { goal.status = .completed }
                         BoardStore.save(persistence.context)
                         dismiss()
@@ -406,16 +423,83 @@ struct AddEntryView: View {
                 }
             }
             .onChange(of: picks) { _, items in
-                loadingPhotos = true
-                Task {
+                guard !items.isEmpty else { return }
+                picks = []
+                add {
                     var loaded: [Data] = []
                     for item in items {
                         if let data = try? await item.loadTransferable(type: Data.self) { loaded.append(data) }
                     }
-                    photos = loaded
-                    loadingPhotos = false
+                    return loaded
                 }
             }
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraPicker { data in
+                    showCamera = false
+                    if let data { add { [data] } }
+                }
+                .ignoresSafeArea()
+            }
+            .alert("Camera access is off", isPresented: $cameraDenied) {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("To take photos here, allow camera access for Bucket Bingo in the Settings app.")
+            }
+            .alert("Camera isn't available", isPresented: $cameraUnavailable) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("You can still choose a photo from your library.")
+            }
+        }
+    }
+
+    private var photosLeft: Int { max(0, Limits.photosPerEntry - photos.count) }
+
+    private func thumbnail(_ photo: DraftPhoto) -> some View {
+        Image(uiImage: photo.preview)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 90, height: 90)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityLabel("Photo")
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    withAnimation { photos.removeAll { $0.id == photo.id } }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 20))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.6))
+                        .padding(4)
+                        .contentShape(Rectangle())
+                }
+                // Borderless, so a tap elsewhere in the form row doesn't remove the photo.
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Remove photo")
+            }
+    }
+
+    private func openCamera() {
+        Task { @MainActor in
+            switch await CameraAccess.request() {
+            case .ready: showCamera = true
+            case .denied: cameraDenied = true
+            case .unavailable: cameraUnavailable = true
+            }
+        }
+    }
+
+    /// Adds photos after the ones already there, making previews off the main thread.
+    private func add(_ load: @escaping () async -> [Data]) {
+        loadingPhotos = true
+        Task { @MainActor in
+            let data = await load()
+            let drafts = await Task.detached { data.compactMap { DraftPhoto($0) } }.value
+            photos.append(contentsOf: drafts.prefix(photosLeft))
+            loadingPhotos = false
         }
     }
 }

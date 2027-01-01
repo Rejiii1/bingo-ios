@@ -60,6 +60,7 @@ targets:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        NSCameraUsageDescription: Take photos of your progress to add them to your goals.
         UIBackgroundModes:
           - remote-notification
         CloudKitContainerIdentifier: $(CLOUDKIT_CONTAINER)
